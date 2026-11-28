@@ -5,7 +5,7 @@
 [![npm](https://img.shields.io/npm/v/cleanedweb)](https://www.npmjs.com/package/cleanedweb) [![TypeScript](https://img.shields.io/badge/types-TypeScript-3178c6)](https://www.npmjs.com/package/cleanedweb) [![CI](https://github.com/cleanedweb/cleanedweb-js/actions/workflows/ci.yml/badge.svg)](https://github.com/cleanedweb/cleanedweb-js/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/cleanedweb/cleanedweb-js/blob/main/LICENSE)
 
 <p align="center"><img src="https://raw.githubusercontent.com/cleanedweb/cleanedweb-js/main/docs/demo.gif" width="760" alt="Terminal: a short script finds the Steam Most Played Games API and prints five live records"></p>
-<p align="center"><sub>A live run: the five most played Steam games right now, as five records.</sub></p>
+<p align="center"><sub>A live run of the [Steam Most Played Games API](https://cleanedweb.com/catalog/steam-most-played-games-api/?utm_source=github&utm_medium=cleanedweb-js): the five most played Steam games right now, as five records.</sub></p>
 
 **Scrapers break whenever a site changes its pages.** CleanedWeb is a catalog of maintained REST APIs
 for public websites (listings, products, jobs, articles, profiles): you call an API and get structured
@@ -207,6 +207,17 @@ All errors extend `CleanedWebError`. HTTP errors extend `APIError` (`status`, `c
 Lost connections, `429`, `502`, `503` and `504` are retried up to `maxRetries` times (default 2) with the same
 idempotency key, waiting `Retry-After` when it is at most `maxRetryDelayMs` (default 30 s). A failed run is never
 retried. Set `maxRetries: 0` to turn retries off. Errors never contain the API key.
+
+## Popular catalog APIs
+
+- [Steam Most Played Games API](https://cleanedweb.com/catalog/steam-most-played-games-api/?utm_source=github&utm_medium=cleanedweb-js): top Steam games by current players
+- [Steam Game Reviews API](https://cleanedweb.com/catalog/steam-game-reviews-api/?utm_source=github&utm_medium=cleanedweb-js): reviews of a game with playtime and votes
+- [GitHub Topic Repositories API](https://cleanedweb.com/catalog/github-topics-repositories-api/?utm_source=github&utm_medium=cleanedweb-js): public repositories under a topic
+- [Y Combinator Startup Jobs API](https://cleanedweb.com/catalog/y-combinator-startup-jobs-api/?utm_source=github&utm_medium=cleanedweb-js): startup jobs with batch and salary range
+- [Craigslist Job Listings API](https://cleanedweb.com/catalog/craigslist-job-listings-api/?utm_source=github&utm_medium=cleanedweb-js): local job posts by city and keyword
+- [Reddit Subreddit Posts API](https://cleanedweb.com/catalog/reddit-subreddit-posts-api/?utm_source=github&utm_medium=cleanedweb-js): posts of a public subreddit
+- [Docker Hub Images API](https://cleanedweb.com/catalog/docker-hub-images-api/?utm_source=github&utm_medium=cleanedweb-js): image search with pulls and stars
+- [Browse the whole catalog](https://cleanedweb.com/catalog/?utm_source=github&utm_medium=cleanedweb-js)
 
 ## Documentation
 
