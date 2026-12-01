@@ -1,5 +1,8 @@
 import type { HttpClient } from './http.js';
 import { settle, withKey } from './runner.js';
+import { APIError } from './errors.js';
+import { identityPathsFromContract } from './seen.js';
+import type { NewRecords, SeenStore } from './seen.js';
 import type { AnyRecord, Run, RunPending, RunResult, SourceRunOptions } from './types.js';
 import {
   assertIdempotencyKey,
@@ -34,15 +37,20 @@ export class Sources {
   /**
    * Runs a source and waits for its records (a `202` is followed with `GET /v1/runs/{run_id}/result`,
    * never by resending the POST). Pass `expectedVersion` to fail with a `VersionConflictError`
-   * instead of running a different definition than the one you reviewed.
+   * instead of running a different definition than the one you reviewed. With `newOnly` (a
+   * {@link SeenStore}) the result also has `newRecords`: the records the store has not seen
+   * (`records` still holds everything the run delivered, and the run is charged for all of it).
    */
   run<T = AnyRecord>(sourceId: string, options: SourceRunOptions & { wait: false }): Promise<(RunResult<T> | RunPending) & { idempotencyKey: string }>;
-  run<T = AnyRecord>(sourceId: string, options?: SourceRunOptions & { wait?: true }): Promise<RunResult<T> & { idempotencyKey: string }>;
+  run<T = AnyRecord>(sourceId: string, options?: SourceRunOptions & { wait?: true }): Promise<RunResult<T> & { idempotencyKey: string; newRecords?: NewRecords<T> }>;
   async run<T = AnyRecord>(
     sourceId: string,
     options: SourceRunOptions = {},
-  ): Promise<(RunResult<T> | RunPending) & { idempotencyKey: string }> {
+  ): Promise<(RunResult<T> | RunPending) & { idempotencyKey: string; newRecords?: NewRecords<T> }> {
     const { idempotencyKey, body, timeoutMs } = this.prepare(options);
+    if (options.newOnly && options.wait === false) {
+      throw new TypeError('newOnly needs wait: the records are read from the finished run.');
+    }
     return withKey(idempotencyKey, async () => {
       const first = await this.http.request({
         target: 'run',
@@ -67,8 +75,55 @@ export class Sources {
             signal: options.signal,
           }),
       });
+      if (options.newOnly && !outcome.pending) {
+        const newRecords = await this.onlyNew<T>(options.newOnly, sourceId, outcome, options);
+        return { ...outcome, idempotencyKey, newRecords };
+      }
       return { ...outcome, idempotencyKey };
     });
+  }
+
+  /**
+   * The record identity paths the source version's contract declares, or `[]` (no `read` scope,
+   * unknown version, or none declared). Cached per client.
+   */
+  async identityPaths(sourceId: string, version: string | undefined, options: { signal?: AbortSignal | undefined } = {}): Promise<string[]> {
+    if (!version) return [];
+    const cacheKey = `${sourceId}\n${version}`;
+    const cached = this.identityCache.get(cacheKey);
+    if (cached) return cached;
+    let body: unknown;
+    try {
+      body = (
+        await this.http.request({
+          target: 'run',
+          method: 'GET',
+          path: `/v1/sources/${encodeSegment(sourceId)}/versions/${encodeSegment(version)}/contract`,
+          signal: options.signal,
+        })
+      ).body;
+    } catch (error) {
+      // A 5xx must not silently change the keys.
+      if (error instanceof APIError && [403, 404, 409, 422].includes(error.status)) return [];
+      throw error;
+    }
+    const paths = identityPathsFromContract(body);
+    this.identityCache.set(cacheKey, paths);
+    return paths;
+  }
+
+  private readonly identityCache = new Map<string, string[]>();
+
+  private async onlyNew<T>(
+    store: SeenStore,
+    sourceId: string,
+    result: RunResult<T>,
+    options: SourceRunOptions,
+  ): Promise<NewRecords<T>> {
+    const paths = await this.identityPaths(sourceId, result.metadata?.definition_version ?? result.summary?.definition_version, {
+      signal: options.signal,
+    });
+    return store.filterNew(sourceId, result.records as unknown as AnyRecord[], paths, { mark: options.markSeen }) as unknown as Promise<NewRecords<T>>;
   }
 
   /**

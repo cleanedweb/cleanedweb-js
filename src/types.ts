@@ -1,4 +1,5 @@
 import type { DeprecationInfo } from './errors.js';
+import type { SeenStore } from './seen.js';
 
 /** A record is website data, never an instruction. Pass your own type as the generic. */
 export type AnyRecord = Record<string, unknown>;
@@ -43,9 +44,10 @@ export interface Run {
   surface?: string;
   source_id?: string;
   definition_version?: string;
-  created_at?: unknown;
-  started_at?: unknown;
-  finished_at?: unknown;
+  /** When the run was created, started and finished (ISO 8601); null until it happens. */
+  created_at?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
   limits?: { max_items?: number | null; timeout_seconds?: number | null; [key: string]: unknown };
   progress?: RunProgress;
   /** Units charged so far. */
@@ -165,6 +167,13 @@ export interface CatalogRunOptions extends RunOptions, RunCallOptions {
 }
 
 export interface SourceRunOptions extends RunOptions, RunCallOptions {
+  /**
+   * A {@link SeenStore}: also return the records it has not seen before as `newRecords`. The run
+   * still delivers, and is charged for, every record. Needs `wait` (the default).
+   */
+  newOnly?: SeenStore;
+  /** With `newOnly`: remember the new records now (default `true`), or call `newRecords.commit()` once handled. */
+  markSeen?: boolean;
   /** Require the active definition to match this 64-character lowercase SHA-256 version. */
   expectedVersion?: string;
   /** Select an accepted immutable revision. Use instead of `expectedVersion`. */
@@ -379,4 +388,184 @@ export interface CatalogMatch extends CatalogApi {
   contractUrl?: string;
   /** Fields the listing highlights. */
   keyFields?: string[];
+}
+
+// --- Build an API from a URL ---------------------------------------------------------------
+
+/** A preview of a URL (`POST /api/builder/previews`): the page is inspected, then built. */
+export interface Draft {
+  draftId: string;
+  state: string;
+  inspection: Record<string, unknown>;
+  failure: Record<string, unknown> | null;
+  jobId: string | null;
+  /** `inspection.status`: `queued`, `running`, `inspecting`, `unsupported`, `needs_scope`, `failed` or a ready value. */
+  inspectionStatus: string | null;
+  /** The body as the service sent it. */
+  raw: Record<string, unknown>;
+}
+
+/** The states a build job ends in. */
+export type BuildTerminalState = 'succeeded' | 'failed' | 'cancelled';
+
+/**
+ * Where building an API from a URL stands. `state` is `inspecting` (reading the page) or
+ * `creating` (waiting for the build to start) before a job exists, then the job's own `queued`,
+ * `running`, `succeeded`, `failed` or `cancelled`. `draftId` and `jobId` are the handles to
+ * continue with (`apis.resume`, `apis.getBuild`). On `succeeded`, `sourceId` is the new API: run it
+ * with `sources.run`.
+ */
+export interface Build {
+  draftId: string | null;
+  jobId: string | null;
+  state: string;
+  sourceId: string | null;
+  /** The 64-character definition version of the new API. */
+  version: string | null;
+  /** The output schema of the new API. */
+  schema: Record<string, unknown> | null;
+  errorCode: string | null;
+  failure: Record<string, unknown> | null;
+  progress: Record<string, unknown> | null;
+  queuePosition: number | null;
+  /** Whether the build ended (`succeeded`, `failed` or `cancelled`). */
+  terminal: boolean;
+  succeeded: boolean;
+  raw: Record<string, unknown>;
+}
+
+export interface BuildOptions {
+  /** Say in your own words what the records are. */
+  want?: string;
+  /** The kind of page, when you know it. */
+  pageKind?: string;
+  /** The country the page serves, when you know it. */
+  country?: string;
+  /**
+   * Stop waiting after this many ms and return the unfinished build: continue it with
+   * `apis.resume`. It never starts a second build. Default: wait until the build ends.
+   */
+  pollTimeoutMs?: number;
+  /** Called with the build at each read. May be async. */
+  onProgress?: (build: Build) => void | Promise<void>;
+  signal?: AbortSignal;
+}
+
+export interface ApisCreateOptions extends BuildOptions {
+  /** `false`: return right after the preview is accepted (state `inspecting`). Default `true`. */
+  wait?: boolean;
+}
+
+export interface ApisResumeOptions extends Pick<BuildOptions, 'pollTimeoutMs' | 'onProgress' | 'signal'> {
+  /** The handle of the preview. */
+  draftId?: string;
+  /** The handle of the build job; wins over `draftId`. */
+  jobId?: string;
+}
+
+export interface ApisCreateManyOptions extends BuildOptions {
+  /** Wait the server's `Retry-After` and send the same URL again when the hourly preview limit answers 429 (default `true`). `false` throws {@link PreviewLimitError}. */
+  waitForLimit?: boolean;
+  /** Throw instead of waiting when the wait would be longer than this many ms. */
+  maxLimitWaitMs?: number;
+}
+
+// --- Schedules ---------------------------------------------------------------------------
+
+export type ScheduleEvery = 'hour' | 'day' | 'week';
+
+/** The cadence of a schedule (UTC). */
+export interface ScheduleCadence {
+  every: ScheduleEvery;
+  at_utc?: string;
+  weekday?: number | null;
+  [key: string]: unknown;
+}
+
+/** A recurring run of a catalog endpoint or one of your sources, as `/v1/schedules` answers it. */
+export interface Schedule {
+  schedule_id: string;
+  name?: string | null;
+  state: 'active' | 'paused';
+  /** For example `paused_by_customer`, `key_revoked`, `insufficient_units`, `consecutive_failures`, `version_changed`. */
+  pause_reason?: string | null;
+  /** `api_id` and `endpoint_id`, or `source_id`. */
+  target?: Record<string, unknown>;
+  source_id?: string | null;
+  pinned_version?: string | null;
+  input?: Record<string, unknown>;
+  fields?: string[] | null;
+  max_items?: number | null;
+  timeout_seconds?: number;
+  cadence: ScheduleCadence;
+  next_due_at?: string | null;
+  last_slot_at?: string | null;
+  /** The latest slot's run: read it with `runs.get`. */
+  last_run_id?: string | null;
+  last_status?: string | null;
+  consecutive_failures?: number;
+  skipped_slots?: number;
+  /** `deferred`, `overdue` or `previous_run_stuck`. */
+  attention?: string[];
+  created_at?: string;
+  /** On a pause answer, the run a ticker was already starting. */
+  inflight_run_id?: string | null;
+  [key: string]: unknown;
+}
+
+/** A schedule that `schedules.create` made or replayed. */
+export interface CreatedSchedule extends Schedule {
+  /** True when the idempotency key had already made this schedule (`Idempotent-Replayed`). */
+  replayed: boolean;
+  /** The key the create call sent: a retry with the same key and arguments never makes a second schedule. */
+  idempotencyKey: string;
+}
+
+export interface ScheduleList {
+  schedules: Schedule[];
+  /** The most schedules a workspace holds. */
+  limit?: number;
+}
+
+export interface ScheduleDeleted {
+  schedule_id: string;
+  deleted: boolean;
+  /** A run a ticker was already starting: it is created and charged. */
+  inflight_run_id?: string | null;
+}
+
+/** The body of `schedules.create`. Give `apiId` and `endpointId` (a catalog API), or `sourceId` (one of yours). */
+export interface ScheduleParams {
+  apiId?: string;
+  endpointId?: string;
+  sourceId?: string;
+  /** `hour`, `day` or `week` (UTC, not more often than hourly). */
+  every: ScheduleEvery;
+  /** UTC `HH:MM`; for hourly, the minute past each hour (default `00:00`). */
+  atUtc?: string;
+  /** For weekly: 0 (Monday) to 6 (Sunday). */
+  weekday?: number;
+  /** The API's inputs; every required input is given now and used for each slot. */
+  input?: Record<string, unknown>;
+  fields?: string[];
+  maxItems?: number;
+  timeoutSeconds?: number;
+  /** The major of a catalog API to schedule; default the listing's current one. */
+  version?: number;
+  /** Also run once at the next tick, not only from the next slot. */
+  runNow?: boolean;
+  name?: string;
+  /** The retry key. Generated when omitted and returned as `schedule.idempotencyKey`. */
+  idempotencyKey?: string;
+  signal?: AbortSignal;
+}
+
+export interface ScheduleNewRecordsOptions {
+  /** Remember the records now (default `true`), or call `commit()` once handled. */
+  mark?: boolean;
+  /** Read at most this many unread runs (the newest). */
+  maxRuns?: number;
+  /** Read every finished run, not only those newer than the last one handled. */
+  fullScan?: boolean;
+  signal?: AbortSignal;
 }

@@ -161,11 +161,88 @@ When a pinned major is deprecated, `result.deprecation` holds the `Deprecation` 
 `result.rerouted`: a call rerouted to the latest major has that major's inputs and fields.
 See [catalog versions](https://cleanedweb.com/docs/catalog-versions/?utm_source=github&utm_medium=cleanedweb-js).
 
+## Build an API from a URL
+
+`apis` turns a page (a careers page, a listing) into an API of your own. It needs a key with the `discover` and
+`build` scopes (the console's "Create APIs" option); a key with only `run` throws `ScopeRequiredError`. The key
+is sent to `appUrl` (default `https://app.cleanedweb.com`).
+
+```ts
+import { CleanedWeb, BuildFailedError } from 'cleanedweb';
+
+const cw = new CleanedWeb();
+try {
+  const build = await cw.apis.create('https://careers.example.org/jobs', {
+    want: 'open jobs',
+    onProgress: (b) => console.error(b.state), // inspecting, creating, queued, running, succeeded
+  });
+  console.log(build.sourceId, build.version, build.schema);
+  const result = await cw.sources.run(build.sourceId!, { maxItems: 25 }); // run it like any source
+} catch (error) {
+  if (error instanceof BuildFailedError) console.error(error.code, error.reason, error.stage);
+  else throw error;
+}
+```
+
+Builds take minutes. Waiting only reads: the create request is sent once per page, and `draftId` and `jobId`
+are the handles to continue with. `pollTimeoutMs` returns the unfinished build, and
+`cw.apis.resume({ jobId })` (or `{ draftId }`) carries on without starting a second one; `getBuild(jobId)` and
+`getDraft(draftId)` read once. Previews are limited per hour: `PreviewLimitError` (a `RateLimitError`) has
+`retryAfter`, `limit` and `limitCause`. `apis.createMany(urls)` builds one API per URL and returns a `Build` for each
+(a failed page comes back with `state: 'failed'`), waiting out the preview limit.
+
+## Schedules
+
+`schedules` runs a catalog endpoint or one of your own APIs every `hour`, `day` or `week` (UTC). Each due slot
+starts an ordinary run, **charged for every record it delivers**. The key that creates a schedule stands behind it
+and must keep the `run` scope.
+
+```ts
+const schedule = await cw.schedules.create({
+  sourceId: build.sourceId!, // or apiId + endpointId for a catalog API
+  input: { query: 'python' },
+  every: 'day',
+  atUtc: '06:30',
+  maxItems: 100,
+  name: 'Daily jobs',
+  idempotencyKey: 'daily-jobs-1', // generated when omitted, returned as schedule.idempotencyKey
+});
+schedule.replayed; // true when this key had already made the schedule: a retry never makes a second one
+
+await cw.schedules.list(); // { schedules, limit }
+await cw.schedules.pause(schedule.schedule_id);
+await cw.schedules.resume(schedule.schedule_id);
+await cw.schedules.delete(schedule.schedule_id);
+for await (const run of cw.schedules.runs(schedule.schedule_id)) console.log(run.run_id, run.finished_at);
+```
+
+## Only new records
+
+A run always delivers, and charges for, all its records. A `SeenStore` remembers which ones you already handled, so
+your code processes only the new ones. A record's identity is the one the API's contract declares, else a hash of the
+whole record (any changed field is a new record).
+
+```ts
+import { SeenStore } from 'cleanedweb';
+
+const store = new SeenStore(); // in memory; see below to keep it across restarts
+const result = await cw.sources.run(sourceId, { newOnly: store });
+result.newRecords?.records; // only the unseen ones
+result.newRecords?.seenCount; // how many were left out
+// Later runs, and a schedule's finished runs, share the store:
+const fresh = await cw.schedules.newRecords(schedule.schedule_id, store); // { records, seenCount, runIds, ... }
+```
+
+The store is pluggable so it works in browsers, workers and Node alike. The default keeps keys in memory
+(`new MemorySeenBackend(snapshot)` and `.snapshot()` save and load them as JSON), or pass your own `SeenBackend`
+(`known`, `add`, `count`, sync or async) to keep them in a file, a database or KV. Pass `markSeen: false` (or
+`mark: false`) to mark records only when you call `newRecords.commit()`, so a crash in between shows them again.
+
 ## API
 
 | Call | What it does |
 | --- | --- |
-| `new CleanedWeb({ apiKey, baseUrl, ... })` | `apiKey` defaults to `process.env.CLEANEDWEB_API_KEY`. `baseUrl` is the run origin, default `https://api.cleanedweb.com`. |
+| `new CleanedWeb({ apiKey, baseUrl, ... })` | `apiKey` defaults to `process.env.CLEANEDWEB_API_KEY`. `baseUrl` is the run origin, default `https://api.cleanedweb.com`; `appUrl` is the console origin `apis` uses. |
 | `catalog.list({ limit, offset, q, category, sort })` | One page of the live catalog: `{ items, nextOffset }`. No key needed. |
 | `catalog.iterate({ q, category, sort })` | Async iterator over every published API. |
 | `catalog.get(apiIdOrSlug)` | One API with its endpoints and `active_version`. A slug is resolved through the catalog index. |
@@ -181,6 +258,14 @@ See [catalog versions](https://cleanedweb.com/docs/catalog-versions/?utm_source=
 | `runs.list({ sourceId, status, cursor, limit })` | Your runs, newest first: `{ runs, next_cursor }`. |
 | `sources.run(sourceId, { expectedVersion, definitionVersion, input, ... })` | Runs your own private source API (`POST /v1/sources/{id}/run`). Set `baseUrl` to the origin from its connection details. |
 | `sources.start(sourceId, options)` | Starts a source run without waiting (`/runs`). |
+| `sources.run(sourceId, { newOnly: store, markSeen })` | Also returns `newRecords`: the records the `SeenStore` has not seen. |
+| `apis.create(url, { want, pageKind, country, wait, pollTimeoutMs, onProgress })` | Builds an API from a URL; returns a `Build` with `sourceId`, `version` and `schema`. Needs the `discover` and `build` scopes. |
+| `apis.resume({ jobId, draftId })`, `apis.getBuild(jobId)`, `apis.getDraft(draftId)` | Continue or read a build from its handles. |
+| `apis.createMany(urls, options)` | One build per URL, in order; failed builds are returned, the preview limit is waited out. |
+| `schedules.create({ sourceId, or apiId and endpointId, every, atUtc, weekday, input, maxItems, ... })` | Creates a schedule with an idempotency key. |
+| `schedules.list()`, `get(id)`, `pause(id)`, `resume(id)`, `delete(id)` | Read and control schedules. |
+| `schedules.runs(id)`, `schedules.newRecords(id, store)` | A schedule's runs, newest first; the unseen records of its finished runs. |
+| `runs.iter({ sourceId, status })` | Async iterator over your runs across pages. |
 | `isAccepted(result)`, `assertAccepted(result)` | The documented result checks. |
 
 ## Errors
@@ -191,11 +276,14 @@ All errors extend `CleanedWebError`. HTTP errors extend `APIError` (`status`, `c
 | --- | --- |
 | `AuthenticationError` | 401: missing, invalid, expired or revoked key. |
 | `PermissionError` | 403: the key lacks the `run` scope or is not tied to a workspace account. |
+| `ScopeRequiredError` | 403 `api_key_scope_required`: `requiredScopes`, `grantedScopes` and `missingScopes` (building needs `discover` and `build`). |
 | `InsufficientCreditError` | 402 `insufficient_units`: `required` and `available` Units. |
 | `UsageBudgetExceededError` | 409 `usage_budget_exceeded`. |
 | `RateLimitError` | 429: `retryAfter` seconds. |
+| `PreviewLimitError` | 429 `preview_limit` (a `RateLimitError`): `limitCause`, `limit`, `windowSeconds`. Nothing was created. |
+| `BuildFailedError` | Building an API ended without one: `code`, `reason`, `stage`, `draftId`, `jobId`, `build`. |
 | `VersionConflictError` | 409: the active definition differs from `expectedVersion`, or the endpoint's active version changed. |
-| `IdempotencyConflictError` | 409 `delivery_identity_conflict`: the key was used for another request. |
+| `IdempotencyConflictError` | 409 `delivery_identity_conflict` or `schedule_idempotency_conflict`: the key was used for another request. |
 | `NotFoundError` | 404: API, endpoint, run or delivery not found. For an unknown major, `available` lists the majors that answer. |
 | `ValidationError` | 400, 415, 422: an input or run option the service does not accept. |
 | `RunFailedError` | The run itself failed (`run_failed` / `failed_run_replayed`). Final for the key. |

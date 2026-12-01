@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 
 const root = resolve(new URL('..', import.meta.url).pathname);
-const expected = ['CleanedWeb', 'APIError', 'RateLimitError', 'InsufficientCreditError', 'isAccepted', 'assertAccepted'];
+const expected = ['CleanedWeb', 'APIError', 'RateLimitError', 'InsufficientCreditError', 'isAccepted', 'assertAccepted', 'SeenStore', 'BuildFailedError', 'PreviewLimitError', 'ScopeRequiredError'];
 
 const esm = await import(pathToFileURL(resolve(root, 'dist/index.js')).href);
 const cjs = createRequire(import.meta.url)(resolve(root, 'dist/index.cjs'));
@@ -14,7 +14,7 @@ for (const [label, mod] of [['esm', esm], ['cjs', cjs]]) {
     if (typeof mod[name] !== 'function') throw new Error(`${label}: missing export ${name}`);
   }
   const client = new mod.CleanedWeb({ apiKey: 'test' });
-  for (const part of ['catalog', 'runs', 'sources']) {
+  for (const part of ['catalog', 'runs', 'sources', 'apis', 'schedules']) {
     if (typeof client[part] !== 'object') throw new Error(`${label}: client.${part} missing`);
   }
 }

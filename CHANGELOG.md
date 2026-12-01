@@ -6,7 +6,29 @@ All notable changes to this package are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `apis`: build an API from a URL: `create`, `resume`, `getBuild`, `getDraft`, `createMany`. Drives the
+  key-authorized builder routes on the console origin (new `appUrl` option, default
+  `https://app.cleanedweb.com`): preview, inspection, create, build job, then `sourceId`, `version` and
+  `schema`. Waiting only reads: the create request is sent once and `draftId` / `jobId` are the resume
+  handles. `pollTimeoutMs` returns the unfinished build; `createMany` waits out the hourly preview limit.
+  New `Build` and `Draft` types, `BuildFailedError` (`code`, `reason`, `stage`), `PreviewLimitError`
+  (a `RateLimitError` with `limitCause`, `limit`, `retryAfter`) and `ScopeRequiredError` (a
+  `PermissionError` naming `missingScopes`). Needs a key with the `discover` and `build` scopes.
+- `schedules`: `create`, `list`, `get`, `pause`, `resume`, `delete` against `/v1/schedules`, with
+  idempotency keys (`schedule.replayed`, `schedule.idempotencyKey`), plus `runs` and `newRecords`.
+  `schedule_idempotency_conflict` maps to `IdempotencyConflictError`.
+- Only new records, on the client: `SeenStore` with a pluggable `SeenBackend` (in memory by default, so
+  it works in browsers and workers), `sources.run(..., { newOnly })` and `schedules.newRecords`. Identity
+  is the contract's `record_identity_path(s)`, else a hash of the record. Runs are still billed for every
+  record they deliver.
+- `runs.iter` follows `next_cursor` across run list pages.
+
 ### Changed
+
+- `Run` types `created_at`, `started_at` and `finished_at` as `string | null` (they were `unknown`);
+  `source_id` and `definition_version` were already carried.
 
 - `catalog.find({ site })` matches the catalog site's new optional `aliases` hosts as well as its
   `domain`, so `seek.com.au` finds an API whose domain is `au.seek.com`. A dotted `site` matches on

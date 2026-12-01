@@ -1,7 +1,11 @@
-export { CleanedWeb, DEFAULT_BASE_URL, DEFAULT_CATALOG_URL, DEFAULT_SITE_URL } from './client.js';
+export { CleanedWeb, DEFAULT_APP_URL, DEFAULT_BASE_URL, DEFAULT_CATALOG_URL, DEFAULT_SITE_URL } from './client.js';
 export type { CleanedWebOptions } from './client.js';
 export { Catalog } from './catalog.js';
 export { Runs } from './runs.js';
+export { Apis } from './apis.js';
+export { Schedules } from './schedules.js';
+export { SeenStore, MemorySeenBackend, identityPathsFromContract, recordKey } from './seen.js';
+export type { FilterNewOptions, NewRecords, SeenBackend, SeenIdentity, SeenSnapshot } from './seen.js';
 export { Sources } from './sources.js';
 export type { StartedRun } from './sources.js';
 export { isAccepted, assertAccepted } from './accept.js';

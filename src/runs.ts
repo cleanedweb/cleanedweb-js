@@ -48,6 +48,17 @@ export class Runs {
     };
   }
 
+  /** Every run, following `next_cursor` (`for await (const run of cw.runs.iter({ sourceId }))`). */
+  async *iter(params: RunListParams = {}): AsyncGenerator<Run, void, undefined> {
+    let cursor = params.cursor;
+    for (;;) {
+      const page = await this.list({ ...params, cursor });
+      for (const run of page.runs) yield run;
+      if (page.next_cursor === null || page.next_cursor === undefined || page.runs.length === 0) return;
+      cursor = page.next_cursor;
+    }
+  }
+
   /** One page of records committed so far. Readable while the run runs. */
   async itemsPage<T = AnyRecord>(runId: string, options: Omit<RunItemsOptions, 'follow' | 'pollIntervalMs'> = {}): Promise<RunItemsPage<T>> {
     assertIntegerInRange('limit', options.limit, 1);

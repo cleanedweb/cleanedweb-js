@@ -6,6 +6,8 @@
  * after a failure without having kept the key itself.
  */
 
+import type { Build } from './types.js';
+
 /** Deprecation headers sent when a pinned catalog major is deprecated or was rerouted. */
 export interface DeprecationInfo {
   /** `Deprecation: @<unix seconds>` (RFC 9745 date). */
@@ -102,6 +104,29 @@ export class AuthenticationError extends APIError {}
 /** 403: the key lacks the `run` scope or is not tied to a workspace account. */
 export class PermissionError extends APIError {}
 
+/**
+ * 403 `api_key_scope_required`: the key lacks a scope the route needs. Building an API from a URL
+ * needs a personal key with the creation scopes `discover` and `build` (the console's "Create
+ * APIs" option); a plain `run` key cannot build.
+ */
+export class ScopeRequiredError extends PermissionError {
+  /** What the route needs. */
+  readonly requiredScopes: string[];
+  /** What the key has. */
+  readonly grantedScopes: string[];
+  constructor(init: APIErrorInit) {
+    super(init);
+    const detail = (isObject(init.detail) ? init.detail : {}) as Record<string, unknown>;
+    const many = stringList(detail.required_scopes);
+    this.requiredScopes = many.length > 0 ? many : typeof detail.required_scope === 'string' ? [detail.required_scope] : [];
+    this.grantedScopes = stringList(detail.granted_scopes);
+  }
+  /** The required scopes the key does not have. */
+  get missingScopes(): string[] {
+    return this.requiredScopes.filter((scope) => !this.grantedScopes.includes(scope));
+  }
+}
+
 /** 402 `insufficient_units`: the balance cannot fund the run. */
 export class InsufficientCreditError extends APIError {
   /** Units the run needs. */
@@ -151,6 +176,26 @@ export class ValidationError extends APIError {}
 /** 429. `retryAfter` is the number of seconds to wait, when the service said so. */
 export class RateLimitError extends APIError {}
 
+/**
+ * 429 `preview_limit`: the workspace or network used its previews for the hour. Nothing was
+ * created: wait `retryAfter` seconds and send the same request again.
+ */
+export class PreviewLimitError extends RateLimitError {
+  /** Which check refused: `owner_hourly`, `network_hourly`, `guest_hourly` or `guest_slots_full`. */
+  readonly limitCause: string | undefined;
+  /** The count the check allows. */
+  readonly limit: number | undefined;
+  /** The length of the window the limit counts over. */
+  readonly windowSeconds: number | undefined;
+  constructor(init: APIErrorInit) {
+    super(init);
+    const detail = (isObject(init.detail) ? init.detail : {}) as Record<string, unknown>;
+    this.limitCause = typeof detail.cause === 'string' ? detail.cause : undefined;
+    this.limit = typeof detail.limit === 'number' ? detail.limit : undefined;
+    this.windowSeconds = typeof detail.window_seconds === 'number' ? detail.window_seconds : undefined;
+  }
+}
+
 /** 5xx without a failed-run marker. The run may not have started; retry with the same key. */
 export class ServerError extends APIError {}
 
@@ -169,4 +214,45 @@ export class RunFailedError extends APIError {
     this.errorCode = init.errorCode;
     this.replayed = init.replayed;
   }
+}
+
+/**
+ * Building an API from a URL ended without one: the build failed or was cancelled, or the page
+ * could not be inspected. Building again from the same URL starts a new preview, which counts
+ * against the hourly preview limit.
+ */
+export class BuildFailedError extends CleanedWebError {
+  /** The stable reason code. */
+  readonly code: string;
+  /** A more specific code-only reason, when there is one. */
+  readonly reason: string | undefined;
+  /** Where it stopped: `inspection`, `create`, or the build's own stage. */
+  readonly stage: string | undefined;
+  readonly draftId: string | undefined;
+  readonly jobId: string | undefined;
+  /** The last known state of the build. */
+  readonly build: Build | undefined;
+  constructor(
+    code: string,
+    init: { reason?: string | undefined; stage?: string | undefined; draftId?: string | undefined; jobId?: string | undefined; build?: Build | undefined } = {},
+  ) {
+    let text = `build failed: ${code}`;
+    if (init.reason && init.reason !== code) text += ` (${init.reason})`;
+    if (init.stage) text += ` at ${init.stage}`;
+    super(text);
+    this.code = code;
+    this.reason = init.reason;
+    this.stage = init.stage;
+    this.draftId = init.draftId;
+    this.jobId = init.jobId;
+    this.build = init.build;
+  }
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String) : [];
 }

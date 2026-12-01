@@ -9,9 +9,11 @@ import {
   InsufficientCreditError,
   NotFoundError,
   PermissionError,
+  PreviewLimitError,
   RateLimitError,
   ResultNotReadyError,
   RunFailedError,
+  ScopeRequiredError,
   ServerError,
   UsageBudgetExceededError,
   ValidationError,
@@ -31,6 +33,8 @@ export interface HttpConfig {
   catalogUrl: string;
   /** Public site origin (catalog index). */
   siteUrl: string;
+  /** Console origin: the builder routes (build an API from a URL). Receives the key. */
+  appUrl: string;
   fetch: FetchLike;
   maxRetries: number;
   timeoutMs: number;
@@ -38,11 +42,11 @@ export interface HttpConfig {
   sleep: Sleep;
 }
 
-export type Target = 'run' | 'catalog' | 'site';
+export type Target = 'run' | 'catalog' | 'site' | 'app';
 
 export interface RequestSpec {
   target: Target;
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'DELETE';
   path: string;
   query?: Record<string, string | number | boolean | undefined>;
   body?: unknown;
@@ -90,6 +94,8 @@ export class HttpClient {
         return this.config.baseUrl;
       case 'catalog':
         return this.config.catalogUrl;
+      case 'app':
+        return this.config.appUrl;
       default:
         return this.config.siteUrl;
     }
@@ -103,16 +109,19 @@ export class HttpClient {
    */
   async request(spec: RequestSpec): Promise<HttpResponse> {
     const { config } = this;
-    if (spec.target === 'run' && !config.apiKey) {
+    const authorized = spec.target === 'run' || spec.target === 'app';
+    if (authorized && !config.apiKey) {
       throw new ConfigurationError(
-        'No API key. Pass { apiKey } or set CLEANEDWEB_API_KEY (a key with the "run" scope).',
+        spec.target === 'app'
+          ? 'No API key. Pass { apiKey } or set CLEANEDWEB_API_KEY (a key with the "discover" and "build" scopes).'
+          : 'No API key. Pass { apiKey } or set CLEANEDWEB_API_KEY (a key with the "run" scope).',
       );
     }
     const url = this.buildUrl(spec);
     const maxRetries = spec.maxRetries ?? config.maxRetries;
     const headers: Record<string, string> = { Accept: 'application/json' };
-    // The key goes only to the run origin; the catalog reads are anonymous.
-    if (spec.target === 'run' && config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
+    // The key goes only to the run origin and, for building, the console origin; the catalog reads are anonymous.
+    if (authorized && config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
     if (spec.idempotencyKey !== undefined) headers['Idempotency-Key'] = spec.idempotencyKey;
     let payload: string | undefined;
     if (spec.body !== undefined) {
@@ -259,7 +268,9 @@ export class HttpClient {
     if (marker === 'run_failed' || marker === 'failed_run_replayed') {
       return new RunFailedError({ ...init, errorCode: marker, replayed: detailObject?.replayed === true });
     }
-    if (code === 'delivery_identity_conflict') return new IdempotencyConflictError(init);
+    if (code === 'delivery_identity_conflict' || code === 'schedule_idempotency_conflict') {
+      return new IdempotencyConflictError(init);
+    }
     if (code === 'usage_budget_exceeded') return new UsageBudgetExceededError(init);
     if (code && RESULT_NOT_READY.has(code)) return new ResultNotReadyError(init);
     if (code === 'builder_definition_version_conflict' || code === 'catalog_version_conflict') {
@@ -267,9 +278,11 @@ export class HttpClient {
     }
     if (status === 402) return new InsufficientCreditError(init);
     if (status === 401) return new AuthenticationError(init);
-    if (status === 403) return new PermissionError(init);
+    if (status === 403) {
+      return code === 'api_key_scope_required' ? new ScopeRequiredError(init) : new PermissionError(init);
+    }
     if (status === 404) return new NotFoundError(init);
-    if (status === 429) return new RateLimitError(init);
+    if (status === 429) return code === 'preview_limit' ? new PreviewLimitError(init) : new RateLimitError(init);
     if (status === 400 || status === 415 || status === 422) return new ValidationError(init);
     if (status >= 500) return new ServerError(init);
     return new APIError(init);
