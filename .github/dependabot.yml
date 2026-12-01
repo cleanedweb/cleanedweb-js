@@ -8,6 +8,13 @@ updates:
     groups:
       npm-dev:
         dependency-type: development
+    ignore:
+      # typescript-eslint 8 supports TypeScript below 6.1; drop this once it accepts 7.
+      - dependency-name: typescript
+        versions: [">=6.1.0"]
+      # @types/node follows the oldest Node the build tools run on (22), not the newest.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
