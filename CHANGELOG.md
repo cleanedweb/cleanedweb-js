@@ -6,9 +6,7 @@ All notable changes to this package are recorded here. The format follows
 
 ## [Unreleased]
 
-### Changed
-
-- Build and test tooling moved to vitest 5 and tsup 9, which need Node 22 or later. The package still runs on Node 18 or later; CI loads the built package on Node 18 and 20.
+## [0.3.0] - 2026-12-01
 
 ### Added
 
@@ -33,11 +31,12 @@ All notable changes to this package are recorded here. The format follows
 
 - `Run` types `created_at`, `started_at` and `finished_at` as `string | null` (they were `unknown`);
   `source_id` and `definition_version` were already carried.
-
 - `catalog.find({ site })` matches the catalog site's new optional `aliases` hosts as well as its
   `domain`, so `seek.com.au` finds an API whose domain is `au.seek.com`. A dotted `site` matches on
   host boundaries only (never `notseek.com.au`); a name without a dot still matches by substring.
   `CatalogSite` gains `aliases?: string[] | null`.
+- Build and test tooling moved to vitest 5, tsup 9, eslint 10 and TypeScript 6.0, which need Node 22 or
+  later. The package still runs on Node 18 or later; CI loads the built package on Node 18 and 20.
 
 ## [0.2.0] - 2026-11-23
 
