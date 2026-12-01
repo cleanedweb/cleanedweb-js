@@ -6,6 +6,10 @@ All notable changes to this package are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Build and test tooling moved to vitest 5 and tsup 9, which need Node 22 or later. The package still runs on Node 18 or later; CI loads the built package on Node 18 and 20.
+
 ### Added
 
 - `apis`: build an API from a URL: `create`, `resume`, `getBuild`, `getDraft`, `createMany`. Drives the
