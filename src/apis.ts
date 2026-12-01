@@ -185,6 +185,8 @@ export class Apis {
       query: options.hold ? { wait: HOLD_SECONDS } : undefined,
       timeoutMs: options.hold ? Math.max(this.http.config.timeoutMs, (HOLD_SECONDS + 30) * 1000) : undefined,
       signal: options.signal,
+      // A lost POST may have created a preview or started a build; resending would make a second one.
+      retryLostConnection: method === 'GET',
     });
     if (!isRecord(res.body)) throw new CleanedWebError(`${method} ${BUILDER}${suffix} answered without a JSON object`);
     return res.body;

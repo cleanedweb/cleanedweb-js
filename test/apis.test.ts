@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BuildFailedError,
+  CleanedWebConnectionError,
   ConfigurationError,
   PreviewLimitError,
   RateLimitError,
@@ -165,6 +166,12 @@ describe('apis.create', () => {
     const done = await second.cw.apis.resume({ jobId: JOB_ID, draftId: DRAFT_ID });
     expect(done).toMatchObject({ succeeded: true, sourceId: SOURCE_ID, draftId: DRAFT_ID });
     expect(second.calls.every((c) => c.method === 'GET')).toBe(true);
+  });
+
+  it('does not resend a preview POST after a lost connection, which could make a second preview', async () => {
+    const { cw, calls } = setup([() => new TypeError('fetch failed')], { maxRetries: 2 });
+    await expect(cw.apis.create(URL_)).rejects.toBeInstanceOf(CleanedWebConnectionError);
+    expect(calls).toHaveLength(1);
   });
 
   it('rejects an empty url', async () => {

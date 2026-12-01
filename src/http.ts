@@ -55,6 +55,11 @@ export interface RequestSpec {
   timeoutMs?: number | undefined;
   /** Override the client's `maxRetries` for this request. */
   maxRetries?: number | undefined;
+  /**
+   * Resend after a lost connection (default true). False for a POST that is not safe to repeat:
+   * the request may have reached the server, and a second one would create a second resource.
+   */
+  retryLostConnection?: boolean | undefined;
 }
 
 export interface HttpResponse {
@@ -103,8 +108,8 @@ export class HttpClient {
 
   /**
    * Sends one request, retrying 429/502/503/504 and lost connections with bounded backoff.
-   * Every request the SDK sends is safe to repeat: runs carry an idempotency key, the rest are
-   * reads or an abort. A failed run (an error with `error_code`) is final and is never retried.
+   * Runs carry an idempotency key and the rest are reads or an abort, so they are safe to repeat;
+   * a request with `retryLostConnection: false` is resent only on a status the server answered. A failed run (an error with `error_code`) is final and is never retried.
    * Resolves for 2xx; throws a typed error otherwise.
    */
   async request(spec: RequestSpec): Promise<HttpResponse> {
@@ -136,7 +141,7 @@ export class HttpClient {
         response = await this.send(url, spec, headers, payload);
       } catch (error) {
         if (error instanceof CleanedWebAbortError || error instanceof ConfigurationError) throw error;
-        if (attempt < maxRetries) {
+        if (attempt < maxRetries && spec.retryLostConnection !== false) {
           await config.sleep(this.backoff(attempt), spec.signal);
           continue;
         }
