@@ -6,7 +6,14 @@ All notable changes to this package are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-05
+
 ### Added
+
+- `schedules.create({ alert })`: a condition alert (`{ field, op, value }`) or a changes alert
+  (`{ on: ['new', 'changed', 'removed'], fields }`), each with an optional https `notify_url`. New types
+  `ScheduleAlert`, `ScheduleConditionAlert` and `ScheduleChangesAlert`. Alerts need a service with schedule
+  alerts on.
 
 - `runs.changes(runId, { against, fields, on })` reads `GET /v1/runs/{run_id}/changes`: the records that are new,
   changed in a watched field or removed since an earlier finished run, matched by the API's record identity.

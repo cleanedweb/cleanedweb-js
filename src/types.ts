@@ -602,6 +602,23 @@ export interface ScheduleDeleted {
   inflight_run_id?: string | null;
 }
 
+/** A schedule alert on a record field's value. */
+export interface ScheduleConditionAlert {
+  field: string;
+  op: 'lt' | 'lte' | 'gt' | 'gte' | 'eq' | 'ne';
+  value: number | string;
+  notify_url?: string;
+}
+
+/** A schedule alert on what changed since the previous run. */
+export interface ScheduleChangesAlert {
+  on: RunChangeType[];
+  fields?: string[];
+  notify_url?: string;
+}
+
+export type ScheduleAlert = ScheduleConditionAlert | ScheduleChangesAlert;
+
 /** The body of `schedules.create`. Give `apiId` and `endpointId` (a catalog API), or `sourceId` (one of yours). */
 export interface ScheduleParams {
   apiId?: string;
@@ -622,6 +639,12 @@ export interface ScheduleParams {
   version?: number;
   /** Also run once at the next tick, not only from the next slot. */
   runNow?: boolean;
+  /**
+   * An alert after each run: a condition (`{ field, op, value }`) or changes since the previous
+   * run (`{ on: ['new', 'changed', 'removed'], fields }`; `changed` needs `fields`), each with an
+   * optional https `notify_url` (POSTed signed with the secret the create returns once).
+   */
+  alert?: ScheduleAlert;
   name?: string;
   /** The retry key. Generated when omitted and returned as `schedule.idempotencyKey`. */
   idempotencyKey?: string;

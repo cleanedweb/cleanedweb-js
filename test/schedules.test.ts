@@ -54,6 +54,15 @@ describe('schedules.create', () => {
     expect(created).toMatchObject({ schedule_id: SID, state: 'active', replayed: false, idempotencyKey: 'daily-jobs-1' });
   });
 
+  it('sends a changes alert or a condition alert as given', async () => {
+    const changes = { on: ['new', 'changed'] as const, fields: ['price'], notify_url: 'https://hooks.example.com/a' };
+    const { cw, calls } = setup([() => json(201, schedule()), () => json(201, schedule())]);
+    await cw.schedules.create({ sourceId: SOURCE_ID, every: 'day', alert: { ...changes, on: [...changes.on] } });
+    expect(calls[0]!.body).toMatchObject({ alert: { on: ['new', 'changed'], fields: ['price'], notify_url: 'https://hooks.example.com/a' } });
+    await cw.schedules.create({ sourceId: SOURCE_ID, every: 'day', alert: { field: 'price', op: 'lt', value: 149 } });
+    expect(calls[1]!.body).toMatchObject({ alert: { field: 'price', op: 'lt', value: 149 } });
+  });
+
   it('schedules a catalog endpoint and generates the key when omitted', async () => {
     const { cw, calls } = setup([() => json(201, schedule({ source_id: null, target: { api_id: 'a', endpoint_id: 'a_search' } }))]);
     const created = await cw.schedules.create({ apiId: 'a', endpointId: 'a_search', every: 'week', weekday: 0, version: 2, fields: ['title'], timeoutSeconds: 600 });

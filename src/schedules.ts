@@ -53,6 +53,7 @@ export function scheduleBody(params: ScheduleParams): Record<string, unknown> {
   ];
   for (const [key, value] of numbers) if (value !== undefined) body[key] = value;
   if (params.runNow) body.run_now = true;
+  if (params.alert !== undefined) body.alert = structuredClone(params.alert);
   return body;
 }
 

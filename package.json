@@ -1,6 +1,6 @@
 {
   "name": "cleanedweb",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "JavaScript and TypeScript SDK for CleanedWeb: run maintained REST APIs that return structured records from public website collections.",
   "keywords": [
     "cleanedweb",
