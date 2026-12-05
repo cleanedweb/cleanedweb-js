@@ -237,6 +237,74 @@ export interface RunList {
   next_cursor: string | number | null;
 }
 
+/** What `runs.changes` reports: a record `new` since the earlier run, `changed` in a watched field, or `removed`. */
+export type RunChangeType = 'new' | 'changed' | 'removed';
+
+export interface RunChangesOptions {
+  /** The 32-character id of an earlier run of the same API. Default: your newest finished run before this one with the same request. */
+  against?: string;
+  /** Record field paths watched for `changed`; every field when omitted. Sent comma-joined. */
+  fields?: string[];
+  /** Which event types to list; all three when omitted. Sent comma-joined. */
+  on?: RunChangeType[];
+  signal?: AbortSignal;
+}
+
+/** One watched field of a `changed` record. */
+export interface RunFieldChange {
+  field: string;
+  before: unknown;
+  after: unknown;
+}
+
+/** One record that is new, changed or removed since the earlier run. */
+export interface RunChangeEvent<T = AnyRecord> {
+  type: RunChangeType;
+  /** The record's identity values, by identity field. */
+  key: Record<string, unknown>;
+  title: string | null;
+  url: string | null;
+  summary: string;
+  /** Only on `changed`: each watched field that differs. */
+  changes?: RunFieldChange[];
+  record: T;
+}
+
+export interface RunChangeCounts {
+  new: number;
+  changed: number;
+  removed: number;
+  unchanged: number;
+  /** Records without a usable identity, left out of the comparison. */
+  unkeyed: number;
+  duplicates: number;
+  before: number;
+  after: number;
+  [key: string]: number;
+}
+
+/** `GET /v1/runs/{run_id}/changes`: a run compared with an earlier finished run, records matched by the API's identity. */
+export interface RunChanges<T = AnyRecord> {
+  run_id: string;
+  /** The earlier run compared with; null when there is none (`baseline`). */
+  against: string | null;
+  source_id: string;
+  /** The record identity fields. */
+  identity: string[];
+  /** The watched fields, or null for every field. */
+  fields: string[] | null;
+  /** True when no earlier run exists: `events` is empty. */
+  baseline: boolean;
+  /** Removals are listed only when both runs read the whole source. */
+  removed_checked: boolean;
+  removed_note: string | null;
+  counts: RunChangeCounts;
+  /** Requested `fields` that no record carried. */
+  fields_unseen?: string[];
+  events: Array<RunChangeEvent<T>>;
+  [key: string]: unknown;
+}
+
 // --- Catalog ---------------------------------------------------------------------------
 
 export interface CatalogVersionInfo {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CleanedWebAbortError, NotFoundError, RunFailedError } from '../src/index.js';
+import { APIError, CleanedWebAbortError, NotFoundError, RunFailedError, ValidationError } from '../src/index.js';
 import { RUN_ID, finishedBody, json, runningBody, setup } from './helpers.js';
 
 const BASE = 'https://api.cleanedweb.com';
@@ -145,5 +145,83 @@ describe('runs', () => {
   it('list defaults next_cursor to null', async () => {
     const { cw } = setup([() => json(200, { runs: [] })]);
     expect(await cw.runs.list()).toEqual({ runs: [], next_cursor: null });
+  });
+  describe('changes', () => {
+    const OTHER = 'b'.repeat(32);
+    const changesBody = {
+      run_id: RUN_ID,
+      against: OTHER,
+      source_id: 'src_1',
+      identity: ['url'],
+      fields: ['price'],
+      baseline: false,
+      removed_checked: true,
+      removed_note: null,
+      counts: { new: 1, changed: 1, removed: 0, unchanged: 3, unkeyed: 0, duplicates: 0, before: 4, after: 5 },
+      fields_unseen: ['stock'],
+      events: [
+        { type: 'new', key: { url: 'https://example.com/a' }, title: 'A', url: 'https://example.com/a', summary: 'New: A', record: { url: 'https://example.com/a' } },
+        {
+          type: 'changed',
+          key: { url: 'https://example.com/b' },
+          title: null,
+          url: null,
+          summary: 'price 5 -> 6',
+          changes: [{ field: 'price', before: 5, after: 6 }],
+          record: { url: 'https://example.com/b', price: 6 },
+        },
+      ],
+    };
+
+    it('reads the changes route with no query by default', async () => {
+      const { cw, calls } = setup([() => json(200, changesBody)]);
+      const changes = await cw.runs.changes(RUN_ID);
+      expect(calls[0]).toMatchObject({ method: 'GET', url: `${BASE}/v1/runs/${RUN_ID}/changes` });
+      expect(calls[0]!.headers['idempotency-key']).toBeUndefined();
+      expect(changes.counts.new).toBe(1);
+      expect(changes.events.map((e) => e.type)).toEqual(['new', 'changed']);
+      expect(changes.events[1]!.changes).toEqual([{ field: 'price', before: 5, after: 6 }]);
+      expect(changes.fields_unseen).toEqual(['stock']);
+    });
+
+    it('joins fields and on with commas and passes against', async () => {
+      const { cw, calls } = setup([() => json(200, changesBody)]);
+      await cw.runs.changes(RUN_ID, { against: OTHER, fields: ['price', 'offers.stock'], on: ['changed', 'removed'] });
+      const url = new URL(calls[0]!.url);
+      expect(url.pathname).toBe(`/v1/runs/${RUN_ID}/changes`);
+      expect(url.searchParams.get('against')).toBe(OTHER);
+      expect(url.searchParams.get('fields')).toBe('price,offers.stock');
+      expect(url.searchParams.get('on')).toBe('changed,removed');
+    });
+
+    it('omits empty lists, and answers a baseline with no events', async () => {
+      const baseline = { ...changesBody, against: null, fields: null, baseline: true, removed_checked: false, removed_note: 'no earlier run', events: [] };
+      const { cw, calls } = setup([() => json(200, baseline)]);
+      const changes = await cw.runs.changes(RUN_ID, { fields: [], on: [] });
+      expect(calls[0]!.url).toBe(`${BASE}/v1/runs/${RUN_ID}/changes`);
+      expect(changes.baseline).toBe(true);
+      expect(changes.against).toBeNull();
+      expect(changes.events).toEqual([]);
+    });
+
+    it.each(['run_not_finished', 'identity_unknown', 'identity_changed'])('409 %s is an APIError with the code', async (code) => {
+      const { cw } = setup([() => json(409, { detail: { code, message: 'no' } })], { maxRetries: 0 });
+      const error = (await cw.runs.changes(RUN_ID).catch((e: unknown) => e)) as APIError;
+      expect(error).toBeInstanceOf(APIError);
+      expect(error.status).toBe(409);
+      expect(error.code).toBe(code);
+    });
+
+    it.each(['fields_invalid', 'run_changes_query_invalid', 'run_changes_against_invalid'])('422 %s -> ValidationError', async (code) => {
+      const { cw } = setup([() => json(422, { detail: { code, message: 'bad' } })], { maxRetries: 0 });
+      const error = (await cw.runs.changes(RUN_ID, { against: 'x' }).catch((e: unknown) => e)) as ValidationError;
+      expect(error).toBeInstanceOf(ValidationError);
+      expect(error.code).toBe(code);
+    });
+
+    it('404 -> NotFoundError', async () => {
+      const { cw } = setup([() => json(404, { detail: 'Run not found' })], { maxRetries: 0 });
+      await expect(cw.runs.changes('nope')).rejects.toBeInstanceOf(NotFoundError);
+    });
   });
 });

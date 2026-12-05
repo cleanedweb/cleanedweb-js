@@ -6,6 +6,13 @@ All notable changes to this package are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `runs.changes(runId, { against, fields, on })` reads `GET /v1/runs/{run_id}/changes`: the records that are new,
+  changed in a watched field or removed since an earlier finished run, matched by the API's record identity.
+  Arrays are sent comma-joined. New types `RunChanges`, `RunChangeEvent`, `RunFieldChange`, `RunChangeCounts`,
+  `RunChangeType` and `RunChangesOptions`. Needs a service release that has the route.
+
 ## [0.3.0] - 2026-12-01
 
 ### Added

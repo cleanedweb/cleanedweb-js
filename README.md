@@ -238,6 +238,28 @@ The store is pluggable so it works in browsers, workers and Node alike. The defa
 (`known`, `add`, `count`, sync or async) to keep them in a file, a database or KV. Pass `markSeen: false` (or
 `mark: false`) to mark records only when you call `newRecords.commit()`, so a crash in between shows them again.
 
+## Only what changed
+
+`runs.changes` compares a finished run with an earlier one and lists the records that are `new`, `changed` in a
+watched field, or `removed`, matched by the API's record identity. Reading it never collects the website again. By
+default it compares with your newest finished run before this one with the same request; `against` names another run
+of the same API.
+
+```ts
+const changes = await cw.runs.changes(runId, {
+  against: earlierRunId, // optional: a 32-character run id of the same API
+  fields: ['price', 'availability'], // optional: fields watched for "changed"; every field when omitted
+  on: ['new', 'changed'], // optional: new, changed, removed
+});
+if (changes.baseline) console.log('no earlier run to compare with'); // events is empty
+for (const event of changes.events) console.log(event.type, event.summary, event.changes);
+changes.counts; // { new, changed, removed, unchanged, unkeyed, duplicates, before, after }
+```
+
+Removals are listed only when both runs read the whole source (`removed_checked`, else `removed_note` says why).
+A run that has not finished, or an API without a known record identity, answers 409 (`run_not_finished`,
+`identity_unknown`, `identity_changed`); a bad `fields`, `on` or `against` is a `ValidationError` (422).
+
 ## API
 
 | Call | What it does |
@@ -253,6 +275,7 @@ The store is pluggable so it works in browsers, workers and Node alike. The defa
 | `catalog.result(apiId, endpointId, { idempotencyKey, wait, signal })` | Reads a catalog run's result again with its key. |
 | `runs.get(runId)` | The run object: `status`, `stop_reason`, `progress`, `units_charged`. |
 | `runs.items(runId, { cursor, limit, nulls, follow, pollIntervalMs })` | Async iterator over the run's records, across cursor pages. `itemsPage` reads one page, `pages` iterates pages. |
+| `runs.changes(runId, { against, fields, on })` | What is new, changed or removed since an earlier run of the same API: `{ baseline, counts, events, ... }`. |
 | `runs.result(runId, { wait })` | The final body of a run, or a pending run. |
 | `runs.abort(runId)` | Stops a run; records committed so far stay readable. |
 | `runs.list({ sourceId, status, cursor, limit })` | Your runs, newest first: `{ runs, next_cursor }`. |

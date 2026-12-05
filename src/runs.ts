@@ -3,6 +3,8 @@ import { settle } from './runner.js';
 import type {
   AnyRecord,
   Run,
+  RunChanges,
+  RunChangesOptions,
   RunItemsOptions,
   RunItemsPage,
   RunList,
@@ -109,6 +111,29 @@ export class Runs {
     for await (const page of this.pages<T>(runId, options)) {
       for (const item of page.items ?? []) yield item;
     }
+  }
+
+  /**
+   * What changed since an earlier run: records `new`, `changed` in a watched field, or `removed`,
+   * matched by the API's record identity. Default baseline: your newest finished run before this one
+   * with the same request (`against` names another run of the same API). Needs a finished run and a
+   * known identity (409 `run_not_finished`, `identity_unknown`, `identity_changed`); a bad query is a
+   * `ValidationError` (`fields_invalid`, `run_changes_query_invalid`, `run_changes_against_invalid`).
+   * With no earlier run, `baseline` is true and `events` is empty.
+   */
+  async changes<T = AnyRecord>(runId: string, options: RunChangesOptions = {}): Promise<RunChanges<T>> {
+    const res = await this.http.request({
+      target: 'run',
+      method: 'GET',
+      path: `/v1/runs/${encodeSegment(runId)}/changes`,
+      query: {
+        against: options.against,
+        fields: options.fields?.length ? options.fields.join(',') : undefined,
+        on: options.on?.length ? options.on.join(',') : undefined,
+      },
+      signal: options.signal,
+    });
+    return res.body as RunChanges<T>;
   }
 
   /**
