@@ -5,6 +5,8 @@ import type {
   AnyRecord,
   CatalogApi,
   CatalogContract,
+  CatalogFilters,
+  CatalogFiltersParams,
   CatalogFindParams,
   CatalogIndex,
   CatalogIndexEntry,
@@ -163,6 +165,36 @@ export class Catalog {
       signal: options.signal,
     });
     return res.body as CatalogContract;
+  }
+
+  /**
+   * Describes an endpoint's category `filters`: the category's subcategories (`category.children`)
+   * and each filter with its `kind` (list, range, toggle, text), allowed values with counts, range
+   * bounds and `depends_on`. One live page read; free (no Units, nothing runs). Needs a key with the
+   * run or read scope. Send the keys and values it names as `input.filters` of {@link Catalog.run}.
+   *
+   * An endpoint without category filters throws {@link NotFoundError} (`code`
+   * `category_filters_unavailable`); a `filters` value the service refuses throws a
+   * {@link ValidationError} whose `body` names the valid keys or nearest values; `502` means the
+   * site did not serve the category page, so retry.
+   */
+  async filters(apiId: string, endpointId: string, params: CatalogFiltersParams = {}): Promise<CatalogFilters> {
+    const filters = params.filters;
+    if (filters !== undefined && !isRecord(filters)) {
+      throw new TypeError('filters must be an object, such as { brand: "Leica" }.');
+    }
+    const res = await this.http.request({
+      target: 'run',
+      method: 'GET',
+      path: `${this.root(apiId, endpointId)}/filters`,
+      query: {
+        category: params.category,
+        search: params.search,
+        filters: filters !== undefined && Object.keys(filters).length > 0 ? JSON.stringify(filters) : undefined,
+      },
+      signal: params.signal,
+    });
+    return (isRecord(res.body) ? res.body : {}) as CatalogFilters;
   }
 
   /**

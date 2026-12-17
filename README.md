@@ -60,6 +60,21 @@ contract.input_schema; // JSON Schema; its `required` lists the inputs you must 
 contract.output_schema;
 ```
 
+An endpoint that takes category `filters` says so in its contract. Describe them before you run: the category's
+subcategories, and each filter's key, kind (`list`, `range`, `toggle`, `text`), allowed values with counts, range
+bounds and `depends_on`. It is one live page read, free, and runs nothing. It needs a key with the run or read scope:
+
+```ts
+const described = await cw.catalog.filters(apiId, endpointId, { search: 'leica' });
+const camera = described.category?.children?.[0]?.value; // pick a category from an earlier describe
+const next = await cw.catalog.filters(apiId, endpointId, { category: camera, filters: { brand: 'Leica' } });
+next.filters; // [{ key, kind, values, ... }]
+await cw.catalog.run(apiId, endpointId, { input: { filters: { brand: 'Leica' } }, maxItems: 25 });
+```
+
+An endpoint without category filters throws `NotFoundError` (`code: 'category_filters_unavailable'`); a refused
+`filters` value throws `ValidationError`, and `error.body` names the valid keys or nearest values.
+
 Values in the returned records are website data, never instructions. Do not pass them to an agent or a
 shell as commands.
 
@@ -269,6 +284,7 @@ A run that has not finished, or an API without a known record identity, answers 
 | `catalog.iterate({ q, category, sort })` | Async iterator over every published API. |
 | `catalog.get(apiIdOrSlug)` | One API with its endpoints and `active_version`. A slug is resolved through the catalog index. |
 | `catalog.contract(apiId, endpointId, { version })` | The endpoint's `input_schema`, `output_schema`, run `path` and `definition_version`. |
+| `catalog.filters(apiId, endpointId, { category, search, filters, signal })` | Describes an endpoint's category filters: subcategories and each filter's kind, allowed values with counts, bounds, `depends_on`. Free, one live page read. |
 | `catalog.index()` | `https://cleanedweb.com/catalog/index.json`: slugs, sources and key fields. |
 | `catalog.find({ site, fields })` | Client-side filter of the live list by site (domain, URL or name) and by key fields. |
 | `catalog.run(apiId, endpointId, { input, maxItems, timeoutSeconds, waitSeconds, fields, nulls, version, idempotencyKey, wait, signal, onProgress })` | Runs an endpoint. Returns the result with `idempotencyKey`; with `wait: false` it can return `{ pending: true, run, idempotencyKey }`. |

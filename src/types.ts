@@ -137,7 +137,10 @@ export interface RunCallOptions {
 
 /** Options that shape a run, as in the request body. */
 export interface RunOptions {
-  /** Inputs from the API's contract. Unknown fields are rejected. */
+  /**
+   * Inputs from the API's contract. Unknown fields are rejected. An endpoint with category `filters`
+   * takes them as `input.filters`; read the valid keys and values first with `catalog.filters`.
+   */
   input?: Record<string, unknown>;
   /** Stop after this many de-duplicated records. Start small while you check the record shape. */
   maxItems?: number;
@@ -408,6 +411,65 @@ export interface CatalogIndex {
   count?: number;
   updated?: string;
   apis: CatalogIndexEntry[];
+  [key: string]: unknown;
+}
+
+/** Options of {@link Catalog.filters}. */
+export interface CatalogFiltersParams {
+  /** A category value from an earlier describe. */
+  category?: string;
+  /** Words for what you want; alone, it suggests categories. */
+  search?: string;
+  /** The filters chosen so far, such as `{ brand: 'Leica' }`. Sent as JSON text. */
+  filters?: Record<string, unknown>;
+  signal?: AbortSignal;
+}
+
+/** One allowed value of a category filter. */
+export interface CatalogFilterValue {
+  value?: unknown;
+  label?: string;
+  count?: number;
+  [key: string]: unknown;
+}
+
+/** One filter of a category: its `key` is the key to send in `input.filters`. */
+export interface CatalogFilter {
+  key: string;
+  label?: string;
+  /** `list`, `range`, `toggle` or `text`. */
+  kind?: string;
+  /** Allowed values with counts (for `list` and `toggle`). */
+  values?: CatalogFilterValue[];
+  /** Bounds of a `range` filter. */
+  min?: number | null;
+  max?: number | null;
+  /** The filter key whose value this one waits for. */
+  depends_on?: string | string[] | null;
+  [key: string]: unknown;
+}
+
+/** A subcategory of the described category. */
+export interface CatalogCategoryChild {
+  value?: string;
+  label?: string;
+  count?: number;
+  [key: string]: unknown;
+}
+
+/** The answer of {@link Catalog.filters}: the category, its subcategories and its filters. */
+export interface CatalogFilters {
+  category?: {
+    value?: string;
+    label?: string;
+    path?: unknown[];
+    children?: CatalogCategoryChild[];
+    [key: string]: unknown;
+  };
+  filters?: CatalogFilter[];
+  total?: number;
+  as_of?: string;
+  source?: unknown;
   [key: string]: unknown;
 }
 

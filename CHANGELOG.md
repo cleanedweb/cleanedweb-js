@@ -6,6 +6,19 @@ All notable changes to this package are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `catalog.filters(apiId, endpointId, { category, search, filters })` reads
+  `GET /v1/catalog/public/apis/{api_id}/endpoints/{endpoint_id}/filters`: the category's subcategories and each
+  category filter with its kind, allowed values with counts, range bounds and `depends_on`. Free: one live page
+  read, no run. `filters` is sent as JSON text. New types `CatalogFilters`, `CatalogFilter`, `CatalogFilterValue`,
+  `CatalogCategoryChild` and `CatalogFiltersParams`.
+
+### Fixed
+
+- Errors whose body is `{"error": {code, message, details}}` (the `/filters` refusals) now carry `code` and
+  `message`, and `detail` is that object. Before, they showed only `HTTP 404`.
+
 ## [0.4.0] - 2026-12-05
 
 ### Added

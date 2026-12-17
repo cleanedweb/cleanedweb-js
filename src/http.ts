@@ -247,7 +247,9 @@ export class HttpClient {
 
   private toError(response: HttpResponse): APIError {
     const { status, headers, body } = response;
-    const detail = isRecord(body) ? body.detail : undefined;
+    // The /filters refusals use {"error": {code, message, details}} instead of {"detail": ...}.
+    const envelope = isRecord(body) && body.detail === undefined && isRecord(body.error) ? body.error : undefined;
+    const detail = envelope ?? (isRecord(body) ? body.detail : undefined);
     const detailObject = isRecord(detail) ? detail : undefined;
     const code = typeof detailObject?.code === 'string' ? detailObject.code : undefined;
     let message: string;

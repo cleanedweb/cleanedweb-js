@@ -195,3 +195,59 @@ describe('client configuration', () => {
     expect(() => new CleanedWeb({ apiKey: 'k', baseUrl: 'http://localhost:8080' })).not.toThrow();
   });
 });
+
+describe('catalog filters', () => {
+  const ROOT = `https://api.cleanedweb.com/v1/catalog/public/apis/${API_ID}/endpoints/${ENDPOINT_ID}/filters`;
+  const described = {
+    category: { value: 'cameras', label: 'Cameras', path: [], children: [{ value: 'film', label: 'Film', count: 12 }] },
+    filters: [{ key: 'brand', kind: 'list', values: [{ value: 'Leica', label: 'Leica', count: 3 }], depends_on: null }],
+    total: 40,
+    as_of: '2026-12-17T00:00:00Z',
+    source: 'live',
+  };
+
+  it('sends category, search and filters (as JSON text) with the key, and returns the body', async () => {
+    const { cw, calls } = setup([() => json(200, described)]);
+    const out = await cw.catalog.filters(API_ID, ENDPOINT_ID, { category: 'cameras', search: 'leica', filters: { brand: 'Leica' } });
+    const url = new URL(calls[0]!.url);
+    expect(`${url.origin}${url.pathname}`).toBe(ROOT);
+    expect(calls[0]!.method).toBe('GET');
+    expect(url.searchParams.get('category')).toBe('cameras');
+    expect(url.searchParams.get('search')).toBe('leica');
+    expect(JSON.parse(url.searchParams.get('filters')!)).toEqual({ brand: 'Leica' });
+    expect(calls[0]!.headers['authorization']).toBe('Bearer cw_test_key_0123456789');
+    expect(out.category?.children?.[0]?.count).toBe(12);
+    expect(out.filters?.[0]?.key).toBe('brand');
+  });
+
+  it('sends no query when nothing is chosen, and omits an empty filters object', async () => {
+    const { cw, calls } = setup([() => json(200, described), () => json(200, described)]);
+    await cw.catalog.filters(API_ID, ENDPOINT_ID);
+    await cw.catalog.filters(API_ID, ENDPOINT_ID, { filters: {} });
+    expect(calls[0]!.url).toBe(ROOT);
+    expect(calls[1]!.url).toBe(ROOT);
+  });
+
+  it('rejects filters that are not an object before sending', async () => {
+    const { cw, calls } = setup([() => json(200, described)]);
+    await expect(cw.catalog.filters(API_ID, ENDPOINT_ID, { filters: ['x'] as never })).rejects.toThrow(TypeError);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('keeps the code and message of the error envelope on a 404', async () => {
+    const { cw } = setup([() => json(404, { error: { code: 'category_filters_unavailable', message: 'This API has no category filters to describe.', details: { reason: 'no_category_filters_evidence' } } })]);
+    const error = await cw.catalog.filters(API_ID, ENDPOINT_ID).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NotFoundError);
+    expect((error as NotFoundError).code).toBe('category_filters_unavailable');
+    expect((error as NotFoundError).message).toContain('This API has no category filters to describe.');
+  });
+
+  it('a refused filters value is a ValidationError that keeps the body', async () => {
+    const body = { error: { code: 'filters_invalid', message: 'filters must be a JSON object', details: { reason: 'not an object' } } };
+    const { cw } = setup([() => json(422, body)]);
+    const error = await cw.catalog.filters(API_ID, ENDPOINT_ID).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ValidationError);
+    expect((error as ValidationError).code).toBe('filters_invalid');
+    expect((error as ValidationError).body).toEqual(body);
+  });
+});
