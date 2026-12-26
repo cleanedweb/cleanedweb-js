@@ -79,6 +79,20 @@ describe('schedules.create', () => {
     expect(created.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it('sends every way to say when it runs', async () => {
+    const { cw, calls } = setup([1, 2, 3, 4].map(() => () => json(201, schedule())));
+    await cw.schedules.create({ sourceId: SOURCE_ID, every: 'minute', intervalMinutes: 15 });
+    await cw.schedules.create({ sourceId: SOURCE_ID, every: 'hour', intervalHours: 6, times: ['02:00'], weekdays: [0, 4] });
+    await cw.schedules.create({ sourceId: SOURCE_ID, every: 'day', times: ['09:00', '15:00'], timezone: 'Europe/Berlin' });
+    await cw.schedules.create({ sourceId: SOURCE_ID, every: 'month', monthDays: [1, 31], endsOn: '2027-03-31' });
+    expect(calls.map((c) => c.body)).toEqual([
+      { source_id: SOURCE_ID, every: 'minute', interval_minutes: 15 },
+      { source_id: SOURCE_ID, every: 'hour', interval_hours: 6, times: ['02:00'], weekdays: [0, 4] },
+      { source_id: SOURCE_ID, every: 'day', times: ['09:00', '15:00'], timezone: 'Europe/Berlin' },
+      { source_id: SOURCE_ID, every: 'month', month_days: [1, 31], ends_on: '2027-03-31' },
+    ]);
+  });
+
   it('marks a replay answered with Idempotent-Replayed', async () => {
     const { cw } = setup([() => json(200, schedule(), { 'idempotent-replayed': 'true' })]);
     const again = await cw.schedules.create({ sourceId: SOURCE_ID, every: 'hour', idempotencyKey: 'k1' });
@@ -109,11 +123,37 @@ describe('schedules.create', () => {
     await expect(cw.schedules.create({ every: 'day' })).rejects.toThrow(/apiId and endpointId, or sourceId/);
     await expect(cw.schedules.create({ sourceId: 's', apiId: 'a', endpointId: 'e', every: 'day' })).rejects.toThrow(TypeError);
     await expect(cw.schedules.create({ apiId: 'a', every: 'day' })).rejects.toThrow(TypeError);
-    await expect(cw.schedules.create({ sourceId: 's', every: 'month' as 'day' })).rejects.toThrow(/every/);
+    await expect(cw.schedules.create({ sourceId: 's', every: '' as 'day' })).rejects.toThrow(/every/);
+    await expect(cw.schedules.create({ sourceId: 's', every: 'day', times: ['9:00'] })).rejects.toThrow(/HH:MM/);
+    await expect(cw.schedules.create({ sourceId: 's', every: 'week', weekdays: [7] })).rejects.toThrow(RangeError);
+    await expect(cw.schedules.create({ sourceId: 's', every: 'month', monthDays: [0] })).rejects.toThrow(RangeError);
     await expect(cw.schedules.create({ sourceId: 's', every: 'day', atUtc: '24:00' })).rejects.toThrow(/HH:MM/);
     await expect(cw.schedules.create({ sourceId: 's', every: 'week', weekday: 7 })).rejects.toThrow(RangeError);
     await expect(cw.schedules.create({ sourceId: 's', every: 'day', maxItems: 0 })).rejects.toThrow(RangeError);
     await expect(cw.schedules.create({ sourceId: 's', every: 'day', idempotencyKey: 'bad key' })).rejects.toThrow(TypeError);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe('schedules.update', () => {
+  it('sends only what changes, and null removes a setting', async () => {
+    const { cw, calls } = setup([1, 2, 3].map(() => () => json(200, schedule())));
+    expect((await cw.schedules.update(SID, { every: 'minute', intervalMinutes: 30 })).schedule_id).toBe(SID);
+    await cw.schedules.update(SID, { maxItems: null, name: null, alert: null });
+    await cw.schedules.update(SID, { input: { query: 'go' }, fields: ['title'], timeoutSeconds: 600, maxItems: 5 });
+    expect(calls[0]).toMatchObject({ method: 'POST', url: `${SCHEDULES}/${SID}` });
+    expect(calls.map((c) => c.body)).toEqual([
+      { every: 'minute', interval_minutes: 30 },
+      { max_items: null, name: null, alert: null },
+      { input: { query: 'go' }, fields: ['title'], timeout_seconds: 600, max_items: 5 },
+    ]);
+  });
+
+  it('checks the changes before sending anything', async () => {
+    const { cw, calls } = setup([]);
+    await expect(cw.schedules.update(SID, {})).rejects.toThrow(/at least one/);
+    await expect(cw.schedules.update(SID, { times: ['09:00'] })).rejects.toThrow(/every/);
+    await expect(cw.schedules.update(SID, { maxItems: 0 })).rejects.toThrow(RangeError);
     expect(calls).toHaveLength(0);
   });
 });

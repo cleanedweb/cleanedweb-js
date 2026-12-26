@@ -6,6 +6,18 @@ All notable changes to this package are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `schedules.create` takes every schedule the API runs: `every: 'minute'` with `intervalMinutes` (15, 20, 30 or 45),
+  `every: 'month'` with `monthDays`, `intervalHours`, several `times` a day in a `timezone`, `weekdays` and `endsOn`.
+  `atUtc` and `weekday` work as before.
+- `schedules.update(id, changes)` changes when a schedule runs or what it sends, keeping its id and history.
+- `notify_email` on a schedule alert, and `next_runs` on a schedule.
+
+### Changed
+
+- `schedules.create` no longer refuses an `every` it does not know: the server answers with the ones it accepts.
+
 ## [0.5.0] - 2026-12-17
 
 ### Added

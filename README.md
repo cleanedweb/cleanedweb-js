@@ -208,8 +208,8 @@ are the handles to continue with. `pollTimeoutMs` returns the unfinished build, 
 
 ## Schedules
 
-`schedules` runs a catalog endpoint or one of your own APIs every `hour`, `day` or `week` (UTC). Each due slot
-starts an ordinary run, **charged for every record it delivers**. The key that creates a schedule stands behind it
+`schedules` runs a catalog endpoint or one of your own APIs every 15 minutes or more, hourly, daily, weekly or
+monthly, in your time zone. Each due slot starts an ordinary run, **charged for every record it delivers**. The key that creates a schedule stands behind it
 and must keep the `run` scope.
 
 ```ts
@@ -217,7 +217,8 @@ const schedule = await cw.schedules.create({
   sourceId: build.sourceId!, // or apiId + endpointId for a catalog API
   input: { query: 'python' },
   every: 'day',
-  atUtc: '06:30',
+  times: ['06:30'],
+  timezone: 'Europe/Berlin',
   maxItems: 100,
   name: 'Daily jobs',
   idempotencyKey: 'daily-jobs-1', // generated when omitted, returned as schedule.idempotencyKey
@@ -225,11 +226,16 @@ const schedule = await cw.schedules.create({
 schedule.replayed; // true when this key had already made the schedule: a retry never makes a second one
 
 await cw.schedules.list(); // { schedules, limit }
+await cw.schedules.update(schedule.schedule_id, { every: 'minute', intervalMinutes: 30 }); // change it
 await cw.schedules.pause(schedule.schedule_id);
 await cw.schedules.resume(schedule.schedule_id);
 await cw.schedules.delete(schedule.schedule_id);
 for await (const run of cw.schedules.runs(schedule.schedule_id)) console.log(run.run_id, run.finished_at);
 ```
+
+Other times: `every: 'minute', intervalMinutes: 15` (or 20, 30, 45), `every: 'hour', intervalHours: 6`,
+`every: 'day', times: ['09:00', '15:00']`, `every: 'week', weekdays: [0, 3]` (0 is Monday) and
+`every: 'month', monthDays: [31]` (31 is the last day of any month), each with an optional `endsOn: '2027-03-31'`.
 
 ## Only new records
 
@@ -301,7 +307,8 @@ A run that has not finished, or an API without a known record identity, answers 
 | `apis.create(url, { want, pageKind, country, wait, pollTimeoutMs, onProgress })` | Builds an API from a URL; returns a `Build` with `sourceId`, `version` and `schema`. Needs the `discover` and `build` scopes. |
 | `apis.resume({ jobId, draftId })`, `apis.getBuild(jobId)`, `apis.getDraft(draftId)` | Continue or read a build from its handles. |
 | `apis.createMany(urls, options)` | One build per URL, in order; failed builds are returned, the preview limit is waited out. |
-| `schedules.create({ sourceId, or apiId and endpointId, every, atUtc, weekday, input, maxItems, ... })` | Creates a schedule with an idempotency key. |
+| `schedules.create({ sourceId, or apiId and endpointId, every, times, timezone, input, maxItems, ... })` | Creates a schedule with an idempotency key. |
+| `schedules.update(id, changes)` | Changes when a schedule runs or what it sends. |
 | `schedules.list()`, `get(id)`, `pause(id)`, `resume(id)`, `delete(id)` | Read and control schedules. |
 | `schedules.runs(id)`, `schedules.newRecords(id, store)` | A schedule's runs, newest first; the unseen records of its finished runs. |
 | `runs.iter({ sourceId, status })` | Async iterator over your runs across pages. |

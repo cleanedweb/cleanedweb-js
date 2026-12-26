@@ -602,11 +602,18 @@ export interface ApisCreateManyOptions extends BuildOptions {
 
 // --- Schedules ---------------------------------------------------------------------------
 
-export type ScheduleEvery = 'hour' | 'day' | 'week';
+export type ScheduleEvery = 'minute' | 'hour' | 'day' | 'week' | 'month';
 
-/** The cadence of a schedule (UTC). */
+/** The cadence of a schedule: times in a `timezone`, or the older UTC form (`at_utc`, `weekday`). */
 export interface ScheduleCadence {
   every: ScheduleEvery;
+  timezone?: string;
+  times?: string[];
+  weekdays?: number[];
+  month_days?: number[];
+  interval_hours?: number;
+  interval_minutes?: number;
+  ends_on?: string;
   at_utc?: string;
   weekday?: number | null;
   [key: string]: unknown;
@@ -629,6 +636,8 @@ export interface Schedule {
   timeout_seconds?: number;
   cadence: ScheduleCadence;
   next_due_at?: string | null;
+  /** The next few runs, `next_due_at` first; empty while paused. */
+  next_runs?: string[];
   last_slot_at?: string | null;
   /** The latest slot's run: read it with `runs.get`. */
   last_run_id?: string | null;
@@ -670,6 +679,8 @@ export interface ScheduleConditionAlert {
   op: 'lt' | 'lte' | 'gt' | 'gte' | 'eq' | 'ne';
   value: number | string;
   notify_url?: string;
+  /** Email what a run found to the member who made the schedule, else to the workspace owner. */
+  notify_email?: boolean;
 }
 
 /** A schedule alert on what changed since the previous run. */
@@ -677,21 +688,41 @@ export interface ScheduleChangesAlert {
   on: RunChangeType[];
   fields?: string[];
   notify_url?: string;
+  /** Email what a run found to the member who made the schedule, else to the workspace owner. */
+  notify_email?: boolean;
 }
 
 export type ScheduleAlert = ScheduleConditionAlert | ScheduleChangesAlert;
 
+/** When a schedule runs. Use `times` and `timezone`, or the older UTC form (`atUtc`, `weekday`), not both. */
+export interface ScheduleTimes {
+  /** `minute` (every 15 or more, see `intervalMinutes`), `hour`, `day`, `week` or `month`. */
+  every: ScheduleEvery;
+  /** An IANA zone such as `Europe/Berlin` (default UTC): 09:00 stays 09:00 there when the clocks change. */
+  timezone?: string;
+  /** Times of day `HH:MM` in `timezone` (default `00:00`). For `minute` and `hour`, the one time to count from. */
+  times?: string[];
+  /** For `week`, or for `minute` and `hour` to run on some days only: 0 (Monday) to 6 (Sunday). */
+  weekdays?: number[];
+  /** For `month`: 1 to 31; 31 is the last day of every month. */
+  monthDays?: number[];
+  /** For `hour`: every 1, 2, 3, 4, 6, 8 or 12 hours (default 1). */
+  intervalHours?: number;
+  /** For `minute`: every 15, 20, 30 or 45 minutes (default 15). */
+  intervalMinutes?: number;
+  /** The last day it runs, `YYYY-MM-DD` in `timezone`. */
+  endsOn?: string;
+  /** The older UTC form, for `hour`, `day` and `week`: `HH:MM` (for `hour`, the minute past each hour). */
+  atUtc?: string;
+  /** With `atUtc` and `week`: 0 (Monday) to 6 (Sunday). */
+  weekday?: number;
+}
+
 /** The body of `schedules.create`. Give `apiId` and `endpointId` (a catalog API), or `sourceId` (one of yours). */
-export interface ScheduleParams {
+export interface ScheduleParams extends ScheduleTimes {
   apiId?: string;
   endpointId?: string;
   sourceId?: string;
-  /** `hour`, `day` or `week` (UTC, not more often than hourly). */
-  every: ScheduleEvery;
-  /** UTC `HH:MM`; for hourly, the minute past each hour (default `00:00`). */
-  atUtc?: string;
-  /** For weekly: 0 (Monday) to 6 (Sunday). */
-  weekday?: number;
   /** The API's inputs; every required input is given now and used for each slot. */
   input?: Record<string, unknown>;
   fields?: string[];
@@ -704,13 +735,27 @@ export interface ScheduleParams {
   /**
    * An alert after each run: a condition (`{ field, op, value }`) or changes since the previous
    * run (`{ on: ['new', 'changed', 'removed'], fields }`; `changed` needs `fields`), each with an
-   * optional https `notify_url` (POSTed signed with the secret the create returns once).
+   * optional https `notify_url` (POSTed signed with the secret the create returns once) or
+   * `notify_email: true`.
    */
   alert?: ScheduleAlert;
   name?: string;
   /** The retry key. Generated when omitted and returned as `schedule.idempotencyKey`. */
   idempotencyKey?: string;
   signal?: AbortSignal;
+}
+
+/**
+ * What `schedules.update` changes: only what you give. A new time replaces the whole cadence, so give
+ * `every` with any part of it. `null` removes the limit, name or alert.
+ */
+export interface ScheduleChanges extends Partial<ScheduleTimes> {
+  input?: Record<string, unknown>;
+  fields?: string[];
+  timeoutSeconds?: number;
+  maxItems?: number | null;
+  name?: string | null;
+  alert?: ScheduleAlert | null;
 }
 
 export interface ScheduleNewRecordsOptions {

@@ -9,16 +9,53 @@ import type {
   Run,
   RunStatus,
   Schedule,
+  ScheduleChanges,
   ScheduleDeleted,
   ScheduleList,
   ScheduleNewRecordsOptions,
   ScheduleParams,
+  ScheduleTimes,
 } from './types.js';
 import { assertIdempotencyKey, encodeSegment, generateIdempotencyKey, isRecord } from './util.js';
 
 const SCHEDULES_PATH = '/v1/schedules';
-const EVERY = ['hour', 'day', 'week'];
-const AT_UTC = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+const AT = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+
+/**
+ * The keys that say when a schedule runs. Only formats are checked here: which periods and intervals
+ * exist is the server's answer (a 422 that names them), so a new one needs no new release.
+ */
+function cadenceBody(when: Partial<ScheduleTimes>): Record<string, unknown> {
+  if (when.times !== undefined && (!Array.isArray(when.times) || when.times.length === 0 || !when.times.every((at) => AT.test(at)))) {
+    throw new TypeError("times must be a list of times of day 'HH:MM'");
+  }
+  if (when.atUtc !== undefined && !AT.test(when.atUtc)) throw new TypeError("atUtc must be a UTC time 'HH:MM'");
+  if (when.weekday !== undefined) wholeNumber('weekday', when.weekday, 0, 6, '0 (Monday) to 6 (Sunday)');
+  for (const day of when.weekdays ?? []) wholeNumber('weekdays', day, 0, 6, '0 (Monday) to 6 (Sunday)');
+  for (const day of when.monthDays ?? []) wholeNumber('monthDays', day, 1, 31, '1 to 31');
+  const given: Array<[string, unknown]> = [
+    ['every', when.every],
+    ['timezone', when.timezone],
+    ['times', when.times && [...when.times]],
+    ['weekdays', when.weekdays && [...when.weekdays]],
+    ['month_days', when.monthDays && [...when.monthDays]],
+    ['interval_hours', when.intervalHours],
+    ['interval_minutes', when.intervalMinutes],
+    ['ends_on', when.endsOn],
+    ['at_utc', when.atUtc],
+    ['weekday', when.weekday],
+  ];
+  const body: Record<string, unknown> = {};
+  for (const [key, value] of given) if (value !== undefined) body[key] = value;
+  if (Object.keys(body).length > 0 && !when.every) {
+    throw new TypeError("give every ('minute', 'hour', 'day', 'week' or 'month') with the times it runs");
+  }
+  return body;
+}
+
+function wholeNumber(name: string, value: number, low: number, high: number, text: string): void {
+  if (!Number.isInteger(value) || value < low || value > high) throw new RangeError(`${name} must be ${text}`);
+}
 
 /** The create body, checked the way the server checks it (the server stays the authority). */
 export function scheduleBody(params: ScheduleParams): Record<string, unknown> {
@@ -26,20 +63,13 @@ export function scheduleBody(params: ScheduleParams): Record<string, unknown> {
   if (Boolean(params.sourceId) === hasCatalog || (hasCatalog && !(params.apiId && params.endpointId))) {
     throw new TypeError('give apiId and endpointId, or sourceId, not both');
   }
-  if (!EVERY.includes(params.every)) throw new TypeError("every must be 'hour', 'day' or 'week'");
-  if (params.atUtc !== undefined && !AT_UTC.test(params.atUtc)) throw new TypeError("atUtc must be a UTC time 'HH:MM'");
-  if (params.weekday !== undefined && (!Number.isInteger(params.weekday) || params.weekday < 0 || params.weekday > 6)) {
-    throw new RangeError('weekday must be 0 (Monday) to 6 (Sunday)');
-  }
-  if (params.maxItems !== undefined && (!Number.isInteger(params.maxItems) || params.maxItems < 1)) {
-    throw new RangeError('maxItems must be an integer of at least 1.');
-  }
-  const body: Record<string, unknown> = { every: params.every };
+  if (!params.every) throw new TypeError("every must be 'minute', 'hour', 'day', 'week' or 'month'");
+  if (params.maxItems !== undefined) wholeNumber('maxItems', params.maxItems, 1, Infinity, 'an integer of at least 1.');
+  const body = cadenceBody(params);
   const text: Array<[string, string | undefined]> = [
     ['source_id', params.sourceId],
     ['api_id', params.apiId],
     ['endpoint_id', params.endpointId],
-    ['at_utc', params.atUtc],
     ['name', params.name],
   ];
   for (const [key, value] of text) if (value) body[key] = value;
@@ -49,7 +79,6 @@ export function scheduleBody(params: ScheduleParams): Record<string, unknown> {
     ['version', params.version],
     ['max_items', params.maxItems],
     ['timeout_seconds', params.timeoutSeconds],
-    ['weekday', params.weekday],
   ];
   for (const [key, value] of numbers) if (value !== undefined) body[key] = value;
   if (params.runNow) body.run_now = true;
@@ -57,9 +86,24 @@ export function scheduleBody(params: ScheduleParams): Record<string, unknown> {
   return body;
 }
 
+/** The body of a change: only what was given, and `null` where that removes a setting. */
+function changeBody(changes: ScheduleChanges): Record<string, unknown> {
+  const { maxItems } = changes;
+  if (maxItems !== undefined && maxItems !== null) wholeNumber('maxItems', maxItems, 1, Infinity, 'an integer of at least 1.');
+  const body = cadenceBody(changes);
+  if (changes.input !== undefined) body.input = { ...changes.input };
+  if (changes.fields !== undefined) body.fields = [...changes.fields];
+  if (changes.timeoutSeconds !== undefined) body.timeout_seconds = changes.timeoutSeconds;
+  if (maxItems !== undefined) body.max_items = maxItems;
+  if (changes.name !== undefined) body.name = changes.name;
+  if (changes.alert !== undefined) body.alert = structuredClone(changes.alert);
+  if (Object.keys(body).length === 0) throw new TypeError('name at least one thing to change');
+  return body;
+}
+
 /**
- * Recurring runs: `/v1/schedules`. Run a catalog endpoint or one of your own APIs every hour, day
- * or week (UTC).
+ * Recurring runs: `/v1/schedules`. Run a catalog endpoint or one of your own APIs every 15
+ * minutes or more, hourly, daily, weekly or monthly, in your time zone.
  *
  * Each due slot starts an ordinary run, **charged for every record it delivers**, owned by your
  * workspace; read them with `runs` or `newRecords`. The key that creates a schedule stands behind it
@@ -117,6 +161,22 @@ export class Schedules {
       target: 'run',
       method: 'GET',
       path: `${SCHEDULES_PATH}/${encodeSegment(scheduleId)}`,
+      signal: options.signal,
+    });
+    return object<Schedule>(res.body);
+  }
+
+  /**
+   * Changes a schedule, keeping its id, history and state. Give only what changes: a new time
+   * replaces the whole cadence, so give `every` with any part of it, and `null` removes `maxItems`,
+   * `name` or `alert`. A paused schedule stays paused.
+   */
+  async update(scheduleId: string, changes: ScheduleChanges, options: { signal?: AbortSignal } = {}): Promise<Schedule> {
+    const res = await this.http.request({
+      target: 'run',
+      method: 'POST',
+      path: `${SCHEDULES_PATH}/${encodeSegment(scheduleId)}`,
+      body: changeBody(changes),
       signal: options.signal,
     });
     return object<Schedule>(res.body);
