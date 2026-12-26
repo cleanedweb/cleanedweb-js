@@ -6,6 +6,8 @@ All notable changes to this package are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-27
+
 ### Added
 
 - `schedules.create` takes every schedule the API runs: `every: 'minute'` with `intervalMinutes` (15, 20, 30 or 45),
