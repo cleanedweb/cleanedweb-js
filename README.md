@@ -239,17 +239,19 @@ Other times: `every: 'minute', intervalMinutes: 15` (or 20, 30, 45), `every: 'ho
 
 ## Only new records
 
-A schedule can do this itself. With `skip_seen`, a run saves, and charges for, only records no earlier run of the
-schedule had. `notify_slack` posts them to a Slack channel.
+A schedule can do this itself. `on: ['new']` tells you only what no earlier run had, and `notify_slack` posts it to a
+Slack channel. When the input sorts the list newest first, add `skip_seen` and `newest_first` together: a run then
+stops at the records it already has, and charges for only the new ones. Without them a run charges for all it reads.
 
 ```ts
 const link = 'https://hooks.slack.com/services/T000/B000/XXXX'; // your own
 await cw.schedules.testAlert({ notifySlack: link }); // { delivered, records_shown, results }
 await cw.schedules.create({
   sourceId,
+  input: { sort: 'newest' }, // your API's own newest-first choice
   every: 'hour',
   runNow: true,
-  alert: { on: ['new'], skip_seen: true, notify_slack: link },
+  alert: { on: ['new'], skip_seen: true, newest_first: true, notify_slack: link },
 });
 ```
 

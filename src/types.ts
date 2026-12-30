@@ -708,11 +708,14 @@ export interface ScheduleChangesAlert {
   on: RunChangeType[];
   fields?: string[];
   /**
-   * Only with `on: ['new']`: a run saves, and charges for, only records no earlier run of the schedule
-   * had. `maxItems` then counts the records read, and the run summary carries `already_seen`.
+   * Only with `on: ['new']` and together with `newest_first`, for one list sorted newest first: a run ends at
+   * the first page with nothing new, and saves and charges for only records no earlier run of the schedule had.
+   * `maxItems` then counts the records read, and the run summary carries `already_seen`. The first
+   * run, and the next one after `maxItems` is raised, charge for every record they read. Without the two,
+   * every run does.
    */
   skip_seen?: boolean;
-  /** Needs `skip_seen`, for a list sorted newest first: a run ends at the first page with nothing new. */
+  /** Together with `skip_seen`; the API refuses one without the other. */
   newest_first?: boolean;
   notify_url?: string;
   /** A Slack incoming webhook link: finds are posted to its channel. Schedules show it masked. */
