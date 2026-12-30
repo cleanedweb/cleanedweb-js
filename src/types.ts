@@ -649,7 +649,23 @@ export interface Schedule {
   created_at?: string;
   /** On a pause answer, the run a ticker was already starting. */
   inflight_run_id?: string | null;
+  /** Alert destinations that are not taking messages now; absent when there is none. */
+  delivery_problems?: ScheduleDeliveryProblem[];
   [key: string]: unknown;
+}
+
+/** One alert destination that is not taking messages. */
+export interface ScheduleDeliveryProblem {
+  destination: 'notify_slack' | 'notify_url';
+  since: string;
+  error: string | null;
+  /** What is wrong, in plain words. */
+  message: string;
+  /** True when retrying will not help until the destination is fixed or replaced. */
+  refused: boolean;
+  /** Messages not yet sent. */
+  waiting: number;
+  next_attempt_at: string | null;
 }
 
 /** A schedule that `schedules.create` made or replayed. */
@@ -664,6 +680,8 @@ export interface ScheduleList {
   schedules: Schedule[];
   /** The most schedules a workspace holds. */
   limit?: number;
+  /** The alert fields that can send a message, such as `notify_slack`. */
+  alert_channels?: string[];
 }
 
 export interface ScheduleDeleted {
@@ -679,6 +697,8 @@ export interface ScheduleConditionAlert {
   op: 'lt' | 'lte' | 'gt' | 'gte' | 'eq' | 'ne';
   value: number | string;
   notify_url?: string;
+  /** A Slack incoming webhook link: finds are posted to its channel. Schedules show it masked. */
+  notify_slack?: string;
   /** Email what a run found to the member who made the schedule, else to the workspace owner. */
   notify_email?: boolean;
 }
@@ -687,7 +707,16 @@ export interface ScheduleConditionAlert {
 export interface ScheduleChangesAlert {
   on: RunChangeType[];
   fields?: string[];
+  /**
+   * Only with `on: ['new']`: a run saves, and charges for, only records no earlier run of the schedule
+   * had. `maxItems` then counts the records read, and the run summary carries `already_seen`.
+   */
+  skip_seen?: boolean;
+  /** Needs `skip_seen`, for a list sorted newest first: a run ends at the first page with nothing new. */
+  newest_first?: boolean;
   notify_url?: string;
+  /** A Slack incoming webhook link: finds are posted to its channel. Schedules show it masked. */
+  notify_slack?: string;
   /** Email what a run found to the member who made the schedule, else to the workspace owner. */
   notify_email?: boolean;
 }
@@ -756,6 +785,22 @@ export interface ScheduleChanges extends Partial<ScheduleTimes> {
   maxItems?: number | null;
   name?: string | null;
   alert?: ScheduleAlert | null;
+}
+
+/** What `schedules.testAlert` tries: a Slack link, or a schedule's own destinations. */
+export interface ScheduleAlertTestParams {
+  notifySlack?: string;
+  scheduleId?: string;
+  /** Show this finished run's records in the message (default: the schedule's last run). */
+  runId?: string;
+  signal?: AbortSignal;
+}
+
+export interface ScheduleAlertTest {
+  /** True when every destination tried took the message. */
+  delivered: boolean;
+  records_shown: number;
+  results: Array<{ destination: 'notify_slack' | 'notify_url'; status: 'delivered' | 'failed'; message: string }>;
 }
 
 export interface ScheduleNewRecordsOptions {

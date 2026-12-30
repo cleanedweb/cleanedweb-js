@@ -239,7 +239,23 @@ Other times: `every: 'minute', intervalMinutes: 15` (or 20, 30, 45), `every: 'ho
 
 ## Only new records
 
-A run always delivers, and charges for, all its records. A `SeenStore` remembers which ones you already handled, so
+A schedule can do this itself. With `skip_seen`, a run saves, and charges for, only records no earlier run of the
+schedule had. `notify_slack` posts them to a Slack channel.
+
+```ts
+const link = 'https://hooks.slack.com/services/T000/B000/XXXX'; // your own
+await cw.schedules.testAlert({ notifySlack: link }); // { delivered, records_shown, results }
+await cw.schedules.create({
+  sourceId,
+  every: 'hour',
+  runNow: true,
+  alert: { on: ['new'], skip_seen: true, notify_slack: link },
+});
+```
+
+`schedule.delivery_problems` says when messages do not arrive.
+
+On the client side, a run without `skip_seen` delivers, and charges for, all its records. A `SeenStore` remembers which ones you already handled, so
 your code processes only the new ones. A record's identity is the one the API's contract declares, else a hash of the
 whole record (any changed field is a new record).
 

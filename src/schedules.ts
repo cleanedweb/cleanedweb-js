@@ -9,6 +9,8 @@ import type {
   Run,
   RunStatus,
   Schedule,
+  ScheduleAlertTest,
+  ScheduleAlertTestParams,
   ScheduleChanges,
   ScheduleDeleted,
   ScheduleList,
@@ -180,6 +182,27 @@ export class Schedules {
       signal: options.signal,
     });
     return object<Schedule>(res.body);
+  }
+
+  /**
+   * Posts one test message where an alert would go (scope `run`): to the Slack link `notifySlack`,
+   * or to `scheduleId`'s Slack link and webhook. It starts no run and costs nothing. A refused link
+   * is not an error: read `delivered` and `results`. A workspace can send 10 a minute.
+   */
+  async testAlert(params: ScheduleAlertTestParams): Promise<ScheduleAlertTest> {
+    if (!params.notifySlack && !params.scheduleId) throw new TypeError('give notifySlack or scheduleId');
+    const body: Record<string, unknown> = {};
+    if (params.notifySlack) body.notify_slack = params.notifySlack;
+    if (params.scheduleId) body.schedule_id = params.scheduleId;
+    if (params.runId) body.run_id = params.runId;
+    const res = await this.http.request({
+      target: 'run',
+      method: 'POST',
+      path: `${SCHEDULES_PATH}/test`,
+      body,
+      signal: params.signal,
+    });
+    return object<ScheduleAlertTest>(res.body);
   }
 
   /** No slot starts after this answer, except one already being started (`inflight_run_id`). */

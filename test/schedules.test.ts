@@ -160,9 +160,10 @@ describe('schedules.update', () => {
 
 describe('schedules list, get, pause, resume, delete', () => {
   it('lists with the workspace limit', async () => {
-    const { cw, calls } = setup([() => json(200, { schedules: [schedule()], limit: 50 })]);
+    const { cw, calls } = setup([() => json(200, { schedules: [schedule()], limit: 50, alert_channels: ['notify_slack'] })]);
     const list = await cw.schedules.list();
     expect(list.limit).toBe(50);
+    expect(list.alert_channels).toEqual(['notify_slack']);
     expect(list.schedules[0]!.schedule_id).toBe(SID);
     expect(calls[0]).toMatchObject({ method: 'GET', url: SCHEDULES });
   });
@@ -303,5 +304,23 @@ describe('schedules.runs and newRecords', () => {
   it('needs a schedule that names a source', async () => {
     const { cw } = setup([() => json(200, schedule({ source_id: null }))]);
     await expect(cw.schedules.newRecords(SID, new SeenStore())).rejects.toThrow(/names no source_id/);
+  });
+});
+
+describe('schedules.testAlert', () => {
+  const link = 'https://hooks.slack.com/services/T000/B000/XXXX';
+
+  it('posts what was given and returns the answer', async () => {
+    const answer = { delivered: true, records_shown: 0, results: [] };
+    const { cw, calls } = setup([() => json(200, answer)]);
+    expect(await cw.schedules.testAlert({ notifySlack: link, runId: RUN1 })).toEqual(answer);
+    expect(calls[0]).toMatchObject({ method: 'POST', url: `${SCHEDULES}/test` });
+    expect(calls[0]!.body).toEqual({ notify_slack: link, run_id: RUN1 });
+  });
+
+  it('needs a link or a schedule', async () => {
+    const { cw, calls } = setup([]);
+    await expect(cw.schedules.testAlert({ runId: RUN1 })).rejects.toThrow(TypeError);
+    expect(calls).toHaveLength(0);
   });
 });

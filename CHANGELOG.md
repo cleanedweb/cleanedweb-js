@@ -6,6 +6,12 @@ All notable changes to this package are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `schedules.testAlert` calls `POST /v1/schedules/test`: one test message to Slack or a schedule's webhook.
+- `notify_slack`, `skip_seen` and `newest_first` on schedule alert types, and `delivery_problems` on a schedule.
+- `alert_channels` on the schedule list: the alert fields that can send a message.
+
 ## [0.6.0] - 2026-12-27
 
 ### Added
